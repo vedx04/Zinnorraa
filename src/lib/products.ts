@@ -1,9 +1,6 @@
-import crypto from "node:crypto";
-import fs from "node:fs/promises";
-import path from "node:path";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { cacheLife, cacheTag, revalidatePath, revalidateTag } from "next/cache";
 import { connection } from "next/server";
-import { z } from "zod";
 import { deleteProductImagesDir, sanitizeSlugBase } from "@/lib/media";
 import {
   createProductInputSchema,
@@ -13,58 +10,36 @@ import {
   updateProductInputSchema,
   type UpdateProductInput,
 } from "@/lib/schemas";
+import { createAnonSupabaseClient } from "@/lib/supabase/anon";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 
-const DATA_DIR = path.resolve(process.cwd(), "data");
-const PRODUCTS_FILE = path.resolve(DATA_DIR, "products.json");
-const productListSchema = z.array(productSchema);
-
-let writeQueue: Promise<void> = Promise.resolve();
-
-async function ensureProductsFileExists(): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  try {
-    await fs.access(PRODUCTS_FILE);
-  } catch {
-    await fs.writeFile(PRODUCTS_FILE, "[]\n", "utf8");
-  }
+interface ProductRow {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  price: number | string;
+  images: string[] | null;
+  category: string;
+  in_stock: boolean;
+  is_published: boolean;
+  created_at: string;
 }
 
-async function readProductsFromDisk(): Promise<Product[]> {
-  await ensureProductsFileExists();
-  const raw = await fs.readFile(PRODUCTS_FILE, "utf8");
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return [];
-  }
-  const parsed = JSON.parse(trimmed) as unknown;
-  return productListSchema.parse(parsed);
-}
-
-async function writeProductsToDisk(products: Product[]): Promise<void> {
-  const validated = productListSchema.parse(products);
-  const runWrite = async () => {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    const tempFile = path.resolve(
-      DATA_DIR,
-      `products.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`
-    );
-    await fs.writeFile(
-      tempFile,
-      `${JSON.stringify(validated, null, 2)}\n`,
-      "utf8"
-    );
-    await fs.rename(tempFile, PRODUCTS_FILE);
-  };
-
-  const next = writeQueue.then(runWrite, runWrite);
-  writeQueue = next.catch(() => undefined);
-  await next;
-}
-
-function sortProductsNewestFirst(products: Product[]): Product[] {
-  return [...products].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-  );
+function mapRowToProduct(row: ProductRow): Product {
+  return productSchema.parse({
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    description: row.description,
+    price: Number(row.price),
+    images: row.images ?? [],
+    category: row.category,
+    inStock: row.in_stock,
+    isPublished: row.is_published,
+    createdAt: row.created_at,
+  });
 }
 
 function invalidateProductCaches(slug?: string): void {
@@ -93,35 +68,58 @@ export async function getProducts(
   cacheTag("products");
   cacheLife("hours");
 
+  if (!isSupabaseConfigured()) {
+    return [];
+  }
+
   const { includeUnpublished = false, category } = options;
-  const allProducts = await readProductsFromDisk();
+  const supabase = createAnonSupabaseClient();
 
-  const filtered = allProducts.filter((product) => {
-    if (!includeUnpublished && !product.isPublished) {
-      return false;
-    }
-    if (
-      category &&
-      category.toLowerCase() !== "all" &&
-      product.category.toLowerCase() !== category.toLowerCase()
-    ) {
-      return false;
-    }
-    return true;
-  });
+  let query = supabase
+    .from("products")
+    .select(
+      "id, name, slug, description, price, images, category, in_stock, is_published, created_at"
+    )
+    .order("created_at", { ascending: false });
 
-  return sortProductsNewestFirst(filtered);
+  if (!includeUnpublished) {
+    query = query.eq("is_published", true);
+  }
+
+  if (category && category.toLowerCase() !== "all") {
+    query = query.ilike("category", category);
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(`Failed to load products: ${error.message}`);
+  }
+
+  return ((data ?? []) as ProductRow[]).map(mapRowToProduct);
 }
 
 export async function getAdminProducts(): Promise<Product[]> {
   await connection();
-  const allProducts = await readProductsFromDisk();
-  return sortProductsNewestFirst(allProducts);
+  const supabase = await createServerSupabaseClient();
+  return getAdminProductsForApi(supabase);
 }
 
-export async function getAdminProductsForApi(): Promise<Product[]> {
-  const allProducts = await readProductsFromDisk();
-  return sortProductsNewestFirst(allProducts);
+export async function getAdminProductsForApi(
+  supabaseClient?: SupabaseClient
+): Promise<Product[]> {
+  const supabase = supabaseClient ?? (await createServerSupabaseClient());
+  const { data, error } = await supabase
+    .from("products")
+    .select(
+      "id, name, slug, description, price, images, category, in_stock, is_published, created_at"
+    )
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new Error(`Failed to load admin products: ${error.message}`);
+  }
+
+  return ((data ?? []) as ProductRow[]).map(mapRowToProduct);
 }
 
 export async function getProductBySlug(
@@ -132,22 +130,50 @@ export async function getProductBySlug(
   cacheTag("products");
   cacheLife("hours");
 
-  const { includeUnpublished = false } = options;
-  const allProducts = await readProductsFromDisk();
-  const product = allProducts.find((item) => item.slug === slug);
+  if (!isSupabaseConfigured()) {
+    return null;
+  }
 
-  if (!product) {
-    return null;
+  const { includeUnpublished = false } = options;
+  const supabase = createAnonSupabaseClient();
+
+  let query = supabase
+    .from("products")
+    .select(
+      "id, name, slug, description, price, images, category, in_stock, is_published, created_at"
+    )
+    .eq("slug", slug);
+
+  if (!includeUnpublished) {
+    query = query.eq("is_published", true);
   }
-  if (!includeUnpublished && !product.isPublished) {
-    return null;
+
+  const { data, error } = await query.maybeSingle();
+  if (error) {
+    throw new Error(`Failed to load product: ${error.message}`);
   }
-  return product;
+
+  return data ? mapRowToProduct(data as ProductRow) : null;
 }
 
-export async function getProductById(id: string): Promise<Product | null> {
-  const allProducts = await readProductsFromDisk();
-  return allProducts.find((item) => item.id === id) ?? null;
+export async function getProductById(
+  id: string,
+  supabaseClient?: SupabaseClient
+): Promise<Product | null> {
+  const supabase = supabaseClient ?? (await createServerSupabaseClient());
+  const { data, error } = await supabase
+    .from("products")
+    .select(
+      "id, name, slug, description, price, images, category, in_stock, is_published, created_at"
+    )
+    .eq("id", id)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to load product: ${error.message}`);
+  }
+
+  return data ? mapRowToProduct(data as ProductRow) : null;
 }
 
 export async function getCategories(): Promise<string[]> {
@@ -155,11 +181,24 @@ export async function getCategories(): Promise<string[]> {
   cacheTag("products");
   cacheLife("hours");
 
-  const products = await readProductsFromDisk();
+  if (!isSupabaseConfigured()) {
+    return [];
+  }
+
+  const supabase = createAnonSupabaseClient();
+  const { data, error } = await supabase
+    .from("products")
+    .select("category")
+    .eq("is_published", true);
+
+  if (error) {
+    throw new Error(`Failed to load categories: ${error.message}`);
+  }
+
   const categories = new Set<string>();
-  for (const product of products) {
-    if (product.isPublished) {
-      categories.add(product.category);
+  for (const row of data ?? []) {
+    if (typeof row.category === "string" && row.category.trim()) {
+      categories.add(row.category.trim());
     }
   }
   return Array.from(categories).sort((a, b) => a.localeCompare(b));
@@ -167,14 +206,27 @@ export async function getCategories(): Promise<string[]> {
 
 export async function generateUniqueSlug(
   name: string,
-  excludeId?: string
+  excludeId?: string,
+  supabaseClient?: SupabaseClient
 ): Promise<string> {
   const base = sanitizeSlugBase(name);
-  const products = await readProductsFromDisk();
-  const taken = new Set(
-    products.filter((p) => p.id !== excludeId).map((p) => p.slug)
-  );
+  const supabase = supabaseClient ?? (await createServerSupabaseClient());
 
+  let query = supabase
+    .from("products")
+    .select("id, slug")
+    .like("slug", `${base}%`);
+
+  if (excludeId) {
+    query = query.neq("id", excludeId);
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(`Failed to check product slug: ${error.message}`);
+  }
+
+  const taken = new Set((data ?? []).map((row) => String(row.slug)));
   if (!taken.has(base)) {
     return base;
   }
@@ -187,73 +239,123 @@ export async function generateUniqueSlug(
 }
 
 export async function createProduct(
-  input: CreateProductInput & { slug?: string }
+  input: CreateProductInput & { slug?: string },
+  supabaseClient?: SupabaseClient
 ): Promise<Product> {
   const parsed = createProductInputSchema.parse(input);
-  const products = await readProductsFromDisk();
+  const supabase = supabaseClient ?? (await createServerSupabaseClient());
 
   const slug = input.slug
-    ? await generateUniqueSlug(input.slug)
-    : await generateUniqueSlug(parsed.name);
+    ? await generateUniqueSlug(input.slug, undefined, supabase)
+    : await generateUniqueSlug(parsed.name, undefined, supabase);
 
-  const newProduct: Product = productSchema.parse({
-    id: crypto.randomUUID(),
-    name: parsed.name,
-    slug,
-    description: parsed.description,
-    price: Math.round(parsed.price * 100) / 100,
-    images: parsed.images,
-    category: parsed.category,
-    inStock: parsed.inStock,
-    isPublished: parsed.isPublished,
-    createdAt: new Date().toISOString(),
-  });
+  const { data, error } = await supabase
+    .from("products")
+    .insert({
+      name: parsed.name,
+      slug,
+      description: parsed.description,
+      price: Math.round(parsed.price * 100) / 100,
+      images: parsed.images,
+      category: parsed.category,
+      in_stock: parsed.inStock,
+      is_published: parsed.isPublished,
+    })
+    .select(
+      "id, name, slug, description, price, images, category, in_stock, is_published, created_at"
+    )
+    .single();
 
-  products.push(newProduct);
-  await writeProductsToDisk(products);
-  invalidateProductCaches(newProduct.slug);
-  return newProduct;
+  if (error || !data) {
+    throw new Error(error?.message || "Failed to create product");
+  }
+
+  const created = mapRowToProduct(data as ProductRow);
+  invalidateProductCaches(created.slug);
+  return created;
 }
 
 export async function updateProduct(
   id: string,
-  input: UpdateProductInput
+  input: UpdateProductInput,
+  supabaseClient?: SupabaseClient
 ): Promise<Product | null> {
   const parsed = updateProductInputSchema.parse(input);
-  const products = await readProductsFromDisk();
-  const index = products.findIndex((item) => item.id === id);
+  const supabase = supabaseClient ?? (await createServerSupabaseClient());
 
-  if (index === -1) {
+  const existing = await getProductById(id, supabase);
+  if (!existing) {
     return null;
   }
 
-  const existing = products[index];
-  const updated: Product = productSchema.parse({
-    ...existing,
-    ...parsed,
-    price:
-      parsed.price !== undefined
-        ? Math.round(parsed.price * 100) / 100
-        : existing.price,
-  });
+  const nextPublished =
+    parsed.isPublished !== undefined
+      ? parsed.isPublished
+      : existing.isPublished;
+  const nextPrice =
+    parsed.price !== undefined
+      ? Math.round(parsed.price * 100) / 100
+      : existing.price;
 
-  products[index] = updated;
-  await writeProductsToDisk(products);
+  if (nextPublished && nextPrice <= 0) {
+    throw new Error("Published products must have a price greater than ₹0");
+  }
+
+  const updatePayload: Record<string, unknown> = {};
+  if (parsed.name !== undefined) updatePayload.name = parsed.name;
+  if (parsed.description !== undefined)
+    updatePayload.description = parsed.description;
+  if (parsed.price !== undefined) updatePayload.price = nextPrice;
+  if (parsed.images !== undefined) updatePayload.images = parsed.images;
+  if (parsed.category !== undefined) updatePayload.category = parsed.category;
+  if (parsed.inStock !== undefined) updatePayload.in_stock = parsed.inStock;
+  if (parsed.isPublished !== undefined)
+    updatePayload.is_published = parsed.isPublished;
+
+  const { data, error } = await supabase
+    .from("products")
+    .update(updatePayload)
+    .eq("id", id)
+    .select(
+      "id, name, slug, description, price, images, category, in_stock, is_published, created_at"
+    )
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (!data) {
+    return null;
+  }
+
+  const updated = mapRowToProduct(data as ProductRow);
   invalidateProductCaches(updated.slug);
   return updated;
 }
 
-export async function deleteProduct(id: string): Promise<Product | null> {
-  const products = await readProductsFromDisk();
-  const index = products.findIndex((item) => item.id === id);
+export async function deleteProduct(
+  id: string,
+  supabaseClient?: SupabaseClient
+): Promise<Product | null> {
+  const supabase = supabaseClient ?? (await createServerSupabaseClient());
+  const { data, error } = await supabase
+    .from("products")
+    .delete()
+    .eq("id", id)
+    .select(
+      "id, name, slug, description, price, images, category, in_stock, is_published, created_at"
+    )
+    .maybeSingle();
 
-  if (index === -1) {
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (!data) {
     return null;
   }
 
-  const [removed] = products.splice(index, 1);
-  await writeProductsToDisk(products);
-  await deleteProductImagesDir(removed.slug);
+  const removed = mapRowToProduct(data as ProductRow);
+  await deleteProductImagesDir(removed.slug, supabase).catch(() => undefined);
   invalidateProductCaches(removed.slug);
   return removed;
 }

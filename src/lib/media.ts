@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 
-const PRODUCTS_PUBLIC_ROOT = path.resolve(process.cwd(), "public", "products");
+export const PRODUCT_IMAGES_BUCKET = "product-images";
+
 const MAX_FILES_PER_UPLOAD = 10;
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024;
 const ALLOWED_FORMATS = new Set([
@@ -17,8 +19,7 @@ const ALLOWED_FORMATS = new Set([
 ]);
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const IMAGE_URL_REGEX =
-  /^\/products\/([a-z0-9]+(?:-[a-z0-9]+)*)\/([a-zA-Z0-9._-]+\.webp)$/;
+const STORAGE_URL_MARKER = `/storage/v1/object/public/${PRODUCT_IMAGES_BUCKET}/`;
 
 export function sanitizeSlugBase(input: string): string {
   const normalized = input
@@ -39,29 +40,6 @@ export function assertValidSlug(slug: string): string {
   return slug;
 }
 
-function resolveSlugDirectory(slug: string): string {
-  const validSlug = assertValidSlug(slug);
-  const resolved = path.resolve(PRODUCTS_PUBLIC_ROOT, validSlug);
-  if (!resolved.startsWith(PRODUCTS_PUBLIC_ROOT + path.sep)) {
-    throw new Error("Resolved image directory escaped public/products");
-  }
-  return resolved;
-}
-
-function resolveExistingImageFile(imageUrlPath: string): string {
-  const match = IMAGE_URL_REGEX.exec(imageUrlPath);
-  if (!match) {
-    throw new Error("Invalid product image path");
-  }
-  const [, slug, fileName] = match;
-  const slugDir = resolveSlugDirectory(slug);
-  const resolvedFile = path.resolve(slugDir, fileName);
-  if (!resolvedFile.startsWith(slugDir + path.sep)) {
-    throw new Error("Resolved image file escaped product directory");
-  }
-  return resolvedFile;
-}
-
 function sanitizeFileBaseName(originalName: string): string {
   const baseName = path.basename(originalName, path.extname(originalName));
   const cleaned = baseName
@@ -74,10 +52,36 @@ function sanitizeFileBaseName(originalName: string): string {
   return cleaned || "image";
 }
 
+export async function processImageBufferToWebp(
+  inputBuffer: Buffer,
+  fileLabel = "image"
+): Promise<Buffer> {
+  const pipeline = sharp(inputBuffer, { failOn: "error" });
+  const metadata = await pipeline.metadata();
+
+  if (!metadata.format || !ALLOWED_FORMATS.has(metadata.format)) {
+    throw new Error(
+      `File "${fileLabel}" is not a supported image format (JPEG, PNG, WebP, AVIF, GIF, TIFF).`
+    );
+  }
+
+  return pipeline
+    .rotate()
+    .resize({
+      width: 1600,
+      withoutEnlargement: true,
+    })
+    .webp({ quality: 84 })
+    .toBuffer();
+}
+
 export async function processAndSaveProductImages(
   slug: string,
-  files: File[]
+  files: File[],
+  supabase: SupabaseClient
 ): Promise<string[]> {
+  const validSlug = assertValidSlug(slug);
+
   if (files.length === 0) {
     throw new Error("Please select at least one image to upload.");
   }
@@ -87,10 +91,7 @@ export async function processAndSaveProductImages(
     );
   }
 
-  const targetDir = resolveSlugDirectory(slug);
-  await fs.mkdir(targetDir, { recursive: true });
-
-  const savedPaths: string[] = [];
+  const uploadedUrls: string[] = [];
 
   for (const file of files) {
     if (file.size === 0) {
@@ -103,68 +104,127 @@ export async function processAndSaveProductImages(
     }
 
     const inputBuffer = Buffer.from(await file.arrayBuffer());
-    const pipeline = sharp(inputBuffer, { failOn: "error" });
-    const metadata = await pipeline.metadata();
-
-    if (!metadata.format || !ALLOWED_FORMATS.has(metadata.format)) {
-      throw new Error(
-        `File "${file.name}" is not a supported image format (JPEG, PNG, WebP, AVIF, GIF, TIFF).`
-      );
-    }
+    const webpBuffer = await processImageBufferToWebp(inputBuffer, file.name);
 
     const safeBase = sanitizeFileBaseName(file.name);
     const uniqueSuffix = crypto.randomBytes(3).toString("hex");
-    const outputFileName = `${safeBase}-${uniqueSuffix}.webp`;
-    const outputPath = path.resolve(targetDir, outputFileName);
+    const objectPath = `${validSlug}/${safeBase}-${uniqueSuffix}.webp`;
 
-    if (!outputPath.startsWith(targetDir + path.sep)) {
-      throw new Error("Invalid output file path");
+    const { error } = await supabase.storage
+      .from(PRODUCT_IMAGES_BUCKET)
+      .upload(objectPath, webpBuffer, {
+        contentType: "image/webp",
+        cacheControl: "31536000",
+        upsert: false,
+      });
+
+    if (error) {
+      throw new Error(
+        `Failed to upload "${file.name}" to Supabase Storage: ${error.message}`
+      );
     }
 
-    await pipeline
-      .rotate()
-      .resize({
-        width: 1600,
-        withoutEnlargement: true,
-      })
-      .webp({ quality: 84 })
-      .toFile(outputPath);
+    const { data } = supabase.storage
+      .from(PRODUCT_IMAGES_BUCKET)
+      .getPublicUrl(objectPath);
 
-    savedPaths.push(`/products/${slug}/${outputFileName}`);
+    uploadedUrls.push(data.publicUrl);
   }
 
-  return savedPaths;
+  return uploadedUrls;
+}
+
+export async function uploadLocalImageToStorage(params: {
+  slug: string;
+  filePath: string;
+  objectFileName?: string;
+  supabase: SupabaseClient;
+}): Promise<string> {
+  const validSlug = assertValidSlug(params.slug);
+  const inputBuffer = await fs.readFile(params.filePath);
+  const webpBuffer = await processImageBufferToWebp(
+    inputBuffer,
+    path.basename(params.filePath)
+  );
+
+  const safeBase = sanitizeFileBaseName(
+    params.objectFileName ?? path.basename(params.filePath)
+  );
+  const objectPath = `${validSlug}/${safeBase}.webp`;
+
+  const { error } = await params.supabase.storage
+    .from(PRODUCT_IMAGES_BUCKET)
+    .upload(objectPath, webpBuffer, {
+      contentType: "image/webp",
+      cacheControl: "31536000",
+      upsert: true,
+    });
+
+  if (error) {
+    throw new Error(
+      `Failed to upload "${params.filePath}" to Supabase Storage: ${error.message}`
+    );
+  }
+
+  const { data } = params.supabase.storage
+    .from(PRODUCT_IMAGES_BUCKET)
+    .getPublicUrl(objectPath);
+
+  return data.publicUrl;
+}
+
+function extractStorageObjectPath(imageUrl: string): string | null {
+  const idx = imageUrl.indexOf(STORAGE_URL_MARKER);
+  if (idx === -1) {
+    return null;
+  }
+  const rawPath = imageUrl.slice(idx + STORAGE_URL_MARKER.length).split("?")[0];
+  const decoded = decodeURIComponent(rawPath);
+  if (
+    !decoded ||
+    decoded.includes("..") ||
+    !/^[a-z0-9-]+\/[a-zA-Z0-9._-]+\.webp$/.test(decoded)
+  ) {
+    return null;
+  }
+  return decoded;
 }
 
 export async function deleteProductImageFile(
-  imageUrlPath: string
+  imageUrlPath: string,
+  supabase?: SupabaseClient
 ): Promise<void> {
-  try {
-    const filePath = resolveExistingImageFile(imageUrlPath);
-    await fs.rm(filePath, { force: true, maxRetries: 5, retryDelay: 100 });
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException)?.code;
-    if (code === "ENOENT" || code === "EBUSY" || code === "EPERM") {
-      return;
-    }
-    throw error;
+  if (!supabase) {
+    return;
   }
+  const objectPath = extractStorageObjectPath(imageUrlPath);
+  if (!objectPath) {
+    return;
+  }
+  await supabase.storage.from(PRODUCT_IMAGES_BUCKET).remove([objectPath]);
 }
 
-export async function deleteProductImagesDir(slug: string): Promise<void> {
-  const dirPath = resolveSlugDirectory(slug);
-  try {
-    await fs.rm(dirPath, {
-      recursive: true,
-      force: true,
-      maxRetries: 5,
-      retryDelay: 100,
-    });
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException)?.code;
-    if (code === "ENOENT" || code === "EBUSY" || code === "EPERM") {
-      return;
-    }
-    throw error;
+export async function deleteProductImagesDir(
+  slug: string,
+  supabase?: SupabaseClient
+): Promise<void> {
+  if (!supabase) {
+    return;
+  }
+  const validSlug = assertValidSlug(slug);
+  const { data: listed, error: listError } = await supabase.storage
+    .from(PRODUCT_IMAGES_BUCKET)
+    .list(validSlug, { limit: 100 });
+
+  if (listError || !listed || listed.length === 0) {
+    return;
+  }
+
+  const paths = listed
+    .filter((entry) => entry.name && entry.name !== ".emptyFolderPlaceholder")
+    .map((entry) => `${validSlug}/${entry.name}`);
+
+  if (paths.length > 0) {
+    await supabase.storage.from(PRODUCT_IMAGES_BUCKET).remove(paths);
   }
 }
