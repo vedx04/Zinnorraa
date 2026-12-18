@@ -1,0 +1,44 @@
+[
+  {
+    "id": "sample-zinnorraa-1",
+    "name": "[Sample] Crescent Kundan Pendant",
+    "slug": "sample-crescent-kundan-pendant",
+    "description": "SAMPLE PRODUCT (safe to delete from /admin/products). Delicate 18k gold-plated crescent pendant set with hand-cut kundan stones on a fine cable chain. Designed for effortless layering from sunlit mornings to intimate evening gatherings.",
+    "price": 1850,
+    "images": [
+      "/products/sample-crescent-kundan-pendant/preview-1.webp"
+    ],
+    "category": "Necklaces",
+    "inStock": true,
+    "isPublished": true,
+    "createdAt": "2026-12-16T10:00:00.000Z"
+  },
+  {
+    "id": "sample-zinnorraa-2",
+    "name": "[Sample] Chandbali Pearl Drops",
+    "slug": "sample-chandbali-pearl-drops",
+    "description": "SAMPLE PRODUCT (safe to delete from /admin/products). Sculptural gold-toned chandbali earrings finished with luminous freshwater pearl clusters. Lightweight enough for all-day festive wear.",
+    "price": 1490,
+    "images": [
+      "/products/sample-chandbali-pearl-drops/preview-1.webp"
+    ],
+    "category": "Earrings",
+    "inStock": true,
+    "isPublished": true,
+    "createdAt": "2026-12-17T10:00:00.000Z"
+  },
+  {
+    "id": "sample-zinnorraa-3",
+    "name": "[Sample] Hammered Aurelia Cuff",
+    "slug": "sample-hammered-aurelia-cuff",
+    "description": "SAMPLE PRODUCT (safe to delete from /admin/products). Open-ended sculptural cuff bracelet with a soft hand-hammered satin sheen. Currently marked as sold out to demonstrate out-of-stock handling.",
+    "price": 2200,
+    "images": [
+      "/products/sample-hammered-aurelia-cuff/preview-1.webp"
+    ],
+    "category": "Bracelets & Bangles",
+    "inStock": false,
+    "isPublished": true,
+    "createdAt": "2026-12-18T10:00:00.000Z"
+  }
+]
