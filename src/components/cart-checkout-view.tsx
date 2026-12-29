@@ -8,7 +8,7 @@ import {
   buildWhatsAppOrderMessage,
   checkoutFormSchema,
   formatINR,
-  generateOrderReference,
+  type WhatsAppOrderLineItem,
 } from "@/lib/schemas";
 import { SITE_CONFIG } from "@/lib/site";
 
@@ -25,6 +25,13 @@ interface PlacedOrderSummary {
   total: number;
 }
 
+interface OrderApiResponse {
+  orderNumber?: string;
+  total?: number;
+  items?: WhatsAppOrderLineItem[];
+  error?: string;
+}
+
 export function CartCheckoutView() {
   const { items, isHydrated, subtotal, updateQuantity, removeItem, clearCart } =
     useCart();
@@ -33,8 +40,10 @@ export function CartCheckoutView() {
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
+  const [website, setWebsite] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [placedOrder, setPlacedOrder] = useState<PlacedOrderSummary | null>(
     null
   );
@@ -55,14 +64,14 @@ export function CartCheckoutView() {
     return (
       <div className="mx-auto max-w-xl rounded-3xl border border-border bg-card px-6 py-12 text-center shadow-sm sm:px-10">
         <p className="text-xs font-semibold uppercase tracking-[0.24em] text-accent-hover">
-          WhatsApp Order Ready
+          Order Saved &amp; Ready
         </p>
         <h2 className="mt-3 font-serif text-3xl font-medium text-foreground sm:text-4xl">
           Thank you for your order
         </h2>
         <p className="mt-3 text-sm leading-relaxed text-muted">
-          Your bag has been cleared and your order details have been prepared
-          for WhatsApp.
+          Your order has been recorded and your bag has been cleared. Send the
+          pre-filled message on WhatsApp to confirm payment and dispatch.
         </p>
 
         <div className="mt-6 rounded-2xl border border-border bg-surface/70 px-5 py-4 text-sm">
@@ -73,7 +82,7 @@ export function CartCheckoutView() {
             {placedOrder.orderRef}
           </p>
           <p className="mt-2 text-xs text-muted">
-            Order Total: {formatINR(placedOrder.total)}
+            Verified Order Total: {formatINR(placedOrder.total)}
           </p>
         </div>
 
@@ -117,7 +126,7 @@ export function CartCheckoutView() {
     );
   }
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError(null);
 
@@ -126,6 +135,7 @@ export function CartCheckoutView() {
       phone,
       address,
       notes,
+      website,
     });
 
     if (!parsed.success) {
@@ -151,25 +161,61 @@ export function CartCheckoutView() {
       return;
     }
 
-    const orderRef = generateOrderReference();
-    const message = buildWhatsAppOrderMessage({
-      orderRef,
-      items,
-      customer: parsed.data,
-    });
+    setIsSubmitting(true);
+    try {
+      const response = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customer: parsed.data,
+          items: items.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+          })),
+        }),
+      });
 
-    const whatsappUrl = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
-      message
-    )}`;
+      const data = (await response.json()) as OrderApiResponse;
 
-    const totalBeforeClear = subtotal;
-    window.open(whatsappUrl, "_blank", "noopener,noreferrer");
-    clearCart();
-    setPlacedOrder({
-      orderRef,
-      whatsappUrl,
-      total: totalBeforeClear,
-    });
+      if (
+        !response.ok ||
+        !data.orderNumber ||
+        typeof data.total !== "number" ||
+        !Array.isArray(data.items)
+      ) {
+        throw new Error(
+          data.error ||
+            "Could not save your order. Please review your bag and try again."
+        );
+      }
+
+      const message = buildWhatsAppOrderMessage({
+        orderRef: data.orderNumber,
+        items: data.items,
+        total: data.total,
+        customer: parsed.data,
+      });
+
+      const whatsappUrl = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
+        message
+      )}`;
+
+      window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+      clearCart();
+      setPlacedOrder({
+        orderRef: data.orderNumber,
+        whatsappUrl,
+        total: data.total,
+      });
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : "Unable to place your order right now. Please try again."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -286,8 +332,25 @@ export function CartCheckoutView() {
         <form
           onSubmit={handleSubmit}
           noValidate
-          className="rounded-3xl border border-border bg-card p-6 sm:p-7"
+          className="relative rounded-3xl border border-border bg-card p-6 sm:p-7"
         >
+          {/* Honeypot field to deter automated spam submissions */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -left-[9999px] h-0 w-0 overflow-hidden opacity-0"
+          >
+            <label htmlFor="checkout-website">Website</label>
+            <input
+              id="checkout-website"
+              name="website"
+              type="text"
+              tabIndex={-1}
+              autoComplete="off"
+              value={website}
+              onChange={(e) => setWebsite(e.target.value)}
+            />
+          </div>
+
           <p className="text-xs font-semibold uppercase tracking-[0.22em] text-accent-hover">
             Express Checkout
           </p>
@@ -295,8 +358,8 @@ export function CartCheckoutView() {
             Delivery Details
           </h2>
           <p className="mt-1.5 text-xs leading-relaxed text-muted">
-            Fill in your shipping details below. Pressing the button opens
-            WhatsApp with your pre-filled order summary.
+            Fill in your shipping details below. We save your order reference
+            first and then open WhatsApp with your pre-filled summary.
           </p>
 
           {formError && (
@@ -403,9 +466,12 @@ export function CartCheckoutView() {
 
           <button
             type="submit"
-            className="mt-6 flex w-full items-center justify-center rounded-full bg-foreground px-6 py-4 text-xs font-semibold uppercase tracking-[0.2em] text-card transition hover:bg-accent"
+            disabled={isSubmitting}
+            className="mt-6 flex w-full items-center justify-center rounded-full bg-foreground px-6 py-4 text-xs font-semibold uppercase tracking-[0.2em] text-card transition hover:bg-accent disabled:opacity-60"
           >
-            Place order on WhatsApp
+            {isSubmitting
+              ? "Saving Order..."
+              : "Place order on WhatsApp"}
           </button>
 
           <p className="mt-3 text-center text-[11px] text-muted">
