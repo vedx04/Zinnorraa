@@ -1,16 +1,15 @@
 import { Suspense } from "react";
 import { AdminProductTable } from "@/components/admin-product-table";
-import { assertAdminPageOrNotFound } from "@/lib/admin-guard";
+import { requireOwnerOrRedirect } from "@/lib/admin-guard";
 import { getAdminProducts } from "@/lib/products";
 
 async function AdminProductsLoader() {
+  await requireOwnerOrRedirect();
   const products = await getAdminProducts();
   return <AdminProductTable initialProducts={products} />;
 }
 
 export default function AdminProductsPage() {
-  assertAdminPageOrNotFound();
-
   return (
     <section>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
@@ -19,8 +18,8 @@ export default function AdminProductsPage() {
             Manage Products
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Create, edit, hide, mark sold out, or delete products from your
-            local catalogue.
+            Create, edit, publish/hide, mark sold out, or delete products in
+            Supabase.
           </p>
         </div>
       </div>

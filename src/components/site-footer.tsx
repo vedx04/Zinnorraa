@@ -1,11 +1,7 @@
 import Link from "next/link";
 import { SITE_CONFIG } from "@/lib/site";
 
-interface SiteFooterProps {
-  showAdminLink: boolean;
-}
-
-export function SiteFooter({ showAdminLink }: SiteFooterProps) {
+export function SiteFooter() {
   return (
     <footer className="border-t border-border bg-surface/65 text-foreground">
       <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
@@ -95,16 +91,6 @@ export function SiteFooter({ showAdminLink }: SiteFooterProps) {
               Curated pieces are ordered directly with our studio on WhatsApp
               for personalised confirmation and dispatch updates.
             </p>
-            {showAdminLink && (
-              <div className="mt-4">
-                <Link
-                  href="/admin/products"
-                  className="inline-block rounded-full border border-accent/40 bg-card px-3.5 py-1.5 text-xs font-medium uppercase tracking-[0.14em] text-accent-hover hover:bg-accent hover:text-card"
-                >
-                  Open Owner Portal
-                </Link>
-              </div>
-            )}
           </div>
         </div>
 

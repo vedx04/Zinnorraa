@@ -1,19 +1,72 @@
-import { notFound } from "next/navigation";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
+import { notFound, redirect } from "next/navigation";
 import { NextResponse } from "next/server";
+import { getOwnerEmail, isSupabaseConfigured } from "@/lib/supabase/env";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 
-export function isAdminEnabled(): boolean {
-  return process.env.NODE_ENV === "development";
+export type OwnerSessionResult =
+  | { status: "unconfigured" }
+  | { status: "unauthenticated" }
+  | { status: "forbidden"; email: string }
+  | { status: "authorized"; supabase: SupabaseClient; user: User };
+
+export async function getOwnerSession(): Promise<OwnerSessionResult> {
+  const ownerEmail = getOwnerEmail();
+  if (!isSupabaseConfigured() || !ownerEmail) {
+    return { status: "unconfigured" };
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+
+  if (error || !user || !user.email) {
+    return { status: "unauthenticated" };
+  }
+
+  if (user.email.toLowerCase() !== ownerEmail) {
+    return { status: "forbidden", email: user.email };
+  }
+
+  return { status: "authorized", supabase, user };
 }
 
-export function assertAdminPageOrNotFound(): void {
-  if (!isAdminEnabled()) {
+export async function requireOwnerOrRedirect(): Promise<{
+  supabase: SupabaseClient;
+  user: User;
+}> {
+  const session = await getOwnerSession();
+
+  if (session.status === "unconfigured" || session.status === "unauthenticated") {
+    redirect("/admin/login");
+  }
+
+  if (session.status === "forbidden") {
     notFound();
   }
+
+  return { supabase: session.supabase, user: session.user };
 }
 
-export function getAdminBlockedApiResponse(): NextResponse | null {
-  if (!isAdminEnabled()) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+export async function requireOwnerApi(): Promise<
+  | { supabase: SupabaseClient; user: User; errorResponse: null }
+  | { supabase: null; user: null; errorResponse: NextResponse }
+> {
+  const session = await getOwnerSession();
+
+  if (session.status !== "authorized") {
+    return {
+      supabase: null,
+      user: null,
+      errorResponse: NextResponse.json({ error: "Not found" }, { status: 404 }),
+    };
   }
-  return null;
+
+  return {
+    supabase: session.supabase,
+    user: session.user,
+    errorResponse: null,
+  };
 }

@@ -1,9 +1,9 @@
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { AdminProductForm } from "@/components/admin-product-form";
-import { assertAdminPageOrNotFound } from "@/lib/admin-guard";
+import { requireOwnerOrRedirect } from "@/lib/admin-guard";
 import { getProductById } from "@/lib/products";
-import { connection } from "next/server";
 
 async function AdminEditLoader({
   paramsPromise,
@@ -11,8 +11,9 @@ async function AdminEditLoader({
   paramsPromise: Promise<{ id: string }>;
 }) {
   await connection();
+  const { supabase } = await requireOwnerOrRedirect();
   const { id } = await paramsPromise;
-  const product = await getProductById(id);
+  const product = await getProductById(id, supabase);
 
   if (!product) {
     notFound();
@@ -26,8 +27,6 @@ export default function AdminEditProductPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  assertAdminPageOrNotFound();
-
   return (
     <Suspense
       fallback={

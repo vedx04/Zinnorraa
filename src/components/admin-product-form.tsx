@@ -174,9 +174,8 @@ export function AdminProductForm({
           {mode === "create" ? "Add New Product" : `Edit "${initialProduct?.name}"`}
         </h1>
         <p className="mt-1 text-xs text-muted">
-          Uploaded images are automatically resized to max 1600px wide and
-          converted to WebP under{" "}
-          <code>public/products/&lt;slug&gt;/</code>.
+          Uploaded images are automatically resized to max 1600px wide,
+          converted to WebP, and stored in Supabase Storage.
         </p>
       </div>
 
@@ -224,7 +223,7 @@ export function AdminProductForm({
             <input
               id="product-price"
               type="number"
-              min="1"
+              min={isPublished ? "1" : "0"}
               step="1"
               required
               value={price}

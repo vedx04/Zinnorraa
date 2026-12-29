@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getAdminBlockedApiResponse } from "@/lib/admin-guard";
+import { requireOwnerApi } from "@/lib/admin-guard";
 import {
   deleteProductImageFile,
   processAndSaveProductImages,
@@ -15,39 +15,44 @@ import {
   updateProductInputSchema,
 } from "@/lib/schemas";
 
-const editMetaSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(2, "Product name must be at least 2 characters")
-    .max(120),
-  description: z
-    .string()
-    .trim()
-    .min(10, "Description must be at least 10 characters")
-    .max(2500),
-  price: z.coerce
-    .number()
-    .finite()
-    .positive("Price must be greater than 0")
-    .max(10000000),
-  category: z.string().trim().min(2, "Category is required").max(60),
-  inStock: z.boolean(),
-  isPublished: z.boolean(),
-  existingImages: z.array(productImagePathSchema),
-});
+const editMetaSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, "Product name must be at least 2 characters")
+      .max(120),
+    description: z
+      .string()
+      .trim()
+      .min(5, "Description must be at least 5 characters")
+      .max(2500),
+    price: z.coerce
+      .number()
+      .finite()
+      .min(0, "Price cannot be negative")
+      .max(10000000),
+    category: z.string().trim().min(2, "Category is required").max(60),
+    inStock: z.boolean(),
+    isPublished: z.boolean(),
+    existingImages: z.array(productImagePathSchema),
+  })
+  .refine((data) => !data.isPublished || data.price > 0, {
+    message: "Published products must have a price greater than ₹0",
+    path: ["price"],
+  });
 
 export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const blocked = getAdminBlockedApiResponse();
-  if (blocked) {
-    return blocked;
+  const auth = await requireOwnerApi();
+  if (auth.errorResponse) {
+    return auth.errorResponse;
   }
 
   const { id } = await context.params;
-  const product = await getProductById(id);
+  const product = await getProductById(id, auth.supabase);
   if (!product) {
     return NextResponse.json({ error: "Product not found" }, { status: 404 });
   }
@@ -59,13 +64,13 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const blocked = getAdminBlockedApiResponse();
-  if (blocked) {
-    return blocked;
+  const auth = await requireOwnerApi();
+  if (auth.errorResponse) {
+    return auth.errorResponse;
   }
 
   const { id } = await context.params;
-  const existing = await getProductById(id);
+  const existing = await getProductById(id, auth.supabase);
   if (!existing) {
     return NextResponse.json({ error: "Product not found" }, { status: 404 });
   }
@@ -86,7 +91,7 @@ export async function PATCH(
         );
       }
 
-      const updated = await updateProduct(id, parsed.data);
+      const updated = await updateProduct(id, parsed.data, auth.supabase);
       return NextResponse.json({ product: updated });
     }
 
@@ -133,7 +138,8 @@ export async function PATCH(
       }
       newImages = await processAndSaveProductImages(
         existing.slug,
-        uploadedFiles
+        uploadedFiles,
+        auth.supabase
       );
     }
 
@@ -145,21 +151,25 @@ export async function PATCH(
       );
     }
 
-    const updated = await updateProduct(id, {
-      name: parsedMeta.data.name,
-      description: parsedMeta.data.description,
-      price: parsedMeta.data.price,
-      category: parsedMeta.data.category,
-      inStock: parsedMeta.data.inStock,
-      isPublished: parsedMeta.data.isPublished,
-      images: finalImages,
-    });
+    const updated = await updateProduct(
+      id,
+      {
+        name: parsedMeta.data.name,
+        description: parsedMeta.data.description,
+        price: parsedMeta.data.price,
+        category: parsedMeta.data.category,
+        inStock: parsedMeta.data.inStock,
+        isPublished: parsedMeta.data.isPublished,
+        images: finalImages,
+      },
+      auth.supabase
+    );
 
     const keptSet = new Set(keptExisting);
     const removedImages = existing.images.filter((img) => !keptSet.has(img));
     await Promise.all(
       removedImages.map((img) =>
-        deleteProductImageFile(img).catch(() => undefined)
+        deleteProductImageFile(img, auth.supabase).catch(() => undefined)
       )
     );
 
@@ -175,13 +185,13 @@ export async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const blocked = getAdminBlockedApiResponse();
-  if (blocked) {
-    return blocked;
+  const auth = await requireOwnerApi();
+  if (auth.errorResponse) {
+    return auth.errorResponse;
   }
 
   const { id } = await context.params;
-  const removed = await deleteProduct(id);
+  const removed = await deleteProduct(id, auth.supabase);
   if (!removed) {
     return NextResponse.json({ error: "Product not found" }, { status: 404 });
   }

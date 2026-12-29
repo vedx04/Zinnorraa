@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getAdminBlockedApiResponse } from "@/lib/admin-guard";
+import { requireOwnerApi } from "@/lib/admin-guard";
 import {
   deleteProductImagesDir,
   processAndSaveProductImages,
@@ -11,41 +11,46 @@ import {
   getAdminProductsForApi,
 } from "@/lib/products";
 
-const createMetaSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(2, "Product name must be at least 2 characters")
-    .max(120),
-  description: z
-    .string()
-    .trim()
-    .min(10, "Description must be at least 10 characters")
-    .max(2500),
-  price: z.coerce
-    .number()
-    .finite()
-    .positive("Price must be greater than 0")
-    .max(10000000),
-  category: z.string().trim().min(2, "Category is required").max(60),
-  inStock: z.boolean(),
-  isPublished: z.boolean(),
-});
+const createMetaSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, "Product name must be at least 2 characters")
+      .max(120),
+    description: z
+      .string()
+      .trim()
+      .min(5, "Description must be at least 5 characters")
+      .max(2500),
+    price: z.coerce
+      .number()
+      .finite()
+      .min(0, "Price cannot be negative")
+      .max(10000000),
+    category: z.string().trim().min(2, "Category is required").max(60),
+    inStock: z.boolean(),
+    isPublished: z.boolean(),
+  })
+  .refine((data) => !data.isPublished || data.price > 0, {
+    message: "Published products must have a price greater than ₹0",
+    path: ["price"],
+  });
 
 export async function GET() {
-  const blocked = getAdminBlockedApiResponse();
-  if (blocked) {
-    return blocked;
+  const auth = await requireOwnerApi();
+  if (auth.errorResponse) {
+    return auth.errorResponse;
   }
 
-  const products = await getAdminProductsForApi();
+  const products = await getAdminProductsForApi(auth.supabase);
   return NextResponse.json({ products });
 }
 
 export async function POST(request: Request) {
-  const blocked = getAdminBlockedApiResponse();
-  if (blocked) {
-    return blocked;
+  const auth = await requireOwnerApi();
+  if (auth.errorResponse) {
+    return auth.errorResponse;
   }
 
   try {
@@ -82,19 +87,29 @@ export async function POST(request: Request) {
       );
     }
 
-    const slug = await generateUniqueSlug(parsedMeta.data.name);
-    let savedImagePaths: string[] = [];
+    const slug = await generateUniqueSlug(
+      parsedMeta.data.name,
+      undefined,
+      auth.supabase
+    );
 
     try {
-      savedImagePaths = await processAndSaveProductImages(slug, uploadedFiles);
-      const product = await createProduct({
-        ...parsedMeta.data,
+      const savedImageUrls = await processAndSaveProductImages(
         slug,
-        images: savedImagePaths,
-      });
+        uploadedFiles,
+        auth.supabase
+      );
+      const product = await createProduct(
+        {
+          ...parsedMeta.data,
+          slug,
+          images: savedImageUrls,
+        },
+        auth.supabase
+      );
       return NextResponse.json({ product }, { status: 201 });
     } catch (error) {
-      await deleteProductImagesDir(slug).catch(() => undefined);
+      await deleteProductImagesDir(slug, auth.supabase).catch(() => undefined);
       throw error;
     }
   } catch (error) {

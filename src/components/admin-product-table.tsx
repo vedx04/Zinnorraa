@@ -233,9 +233,8 @@ export function AdminProductTable({ initialProducts }: AdminProductTableProps) {
               Delete &ldquo;{confirmDelete.name}&rdquo;?
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-muted">
-              This will permanently remove the product from{" "}
-              <code>data/products.json</code> and delete its image folder under{" "}
-              <code>public/products/{confirmDelete.slug}/</code>.
+              This will permanently delete the product from Supabase and remove
+              its images from Storage.
             </p>
             <div className="mt-6 flex items-center justify-end gap-3">
               <button

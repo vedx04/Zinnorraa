@@ -4,11 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useCart } from "@/components/cart-provider";
 
-interface SiteHeaderProps {
-  showAdminLink: boolean;
-}
-
-export function SiteHeader({ showAdminLink }: SiteHeaderProps) {
+export function SiteHeader() {
   const { itemCount, isHydrated, openDrawer } = useCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -69,14 +65,6 @@ export function SiteHeader({ showAdminLink }: SiteHeaderProps) {
               {link.label}
             </Link>
           ))}
-          {showAdminLink && (
-            <Link
-              href="/admin/products"
-              className="rounded-full border border-accent/40 bg-surface px-3 py-1 text-[11px] font-medium uppercase tracking-[0.16em] text-accent-hover transition hover:bg-accent hover:text-card"
-            >
-              Admin
-            </Link>
-          )}
         </nav>
 
         <div className="flex items-center gap-2">
@@ -142,17 +130,6 @@ export function SiteHeader({ showAdminLink }: SiteHeaderProps) {
                 Bag &amp; Checkout
               </Link>
             </li>
-            {showAdminLink && (
-              <li>
-                <Link
-                  href="/admin/products"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="inline-block rounded-full border border-accent/40 bg-surface px-3.5 py-1.5 text-xs font-medium uppercase tracking-[0.16em] text-accent-hover"
-                >
-                  Owner Admin (Local)
-                </Link>
-              </li>
-            )}
           </ul>
         </nav>
       )}

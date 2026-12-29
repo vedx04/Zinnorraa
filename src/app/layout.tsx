@@ -49,8 +49,6 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const showAdminLink = process.env.NODE_ENV === "development";
-
   return (
     <html
       lang="en"
@@ -58,10 +56,10 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <CartProvider>
-          <SiteHeader showAdminLink={showAdminLink} />
+          <SiteHeader />
           <CartDrawer />
           <main className="flex-1">{children}</main>
-          <SiteFooter showAdminLink={showAdminLink} />
+          <SiteFooter />
         </CartProvider>
       </body>
     </html>
