@@ -1,9 +1,14 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AdminProductForm } from "@/components/admin-product-form";
 import { requireOwnerOrRedirect } from "@/lib/admin-guard";
 import { getProductById } from "@/lib/products";
+
+export const metadata: Metadata = {
+  title: "Edit Product",
+};
 
 async function AdminEditLoader({
   paramsPromise,
