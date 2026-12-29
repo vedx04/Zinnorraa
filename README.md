@@ -1,95 +1,95 @@
 # Zinnorraa — Jewellery E-Commerce Storefront
 
-Minimal, mobile-first jewellery storefront for **Zinnorraa** (`@zinnorraa._`) built with Next.js App Router, TypeScript, Tailwind CSS, Zod, and Sharp.
+Minimal, mobile-first jewellery storefront for **Zinnorraa** (`@zinnorraa._`) built with Next.js App Router, TypeScript, Tailwind CSS, Zod, Sharp, and Supabase.
 
-There is **no database and no external backend** in this version:
-- Product catalogue lives in `data/products.json`.
-- Product images are stored locally under `public/products/<slug>/`.
-- Customer orders are composed client-side and sent directly to your WhatsApp via `https://wa.me/...`.
-- The `/admin` owner portal works **only in local development** (`NODE_ENV === "development"`) and returns `404` in production.
+- **Database & Storage:** Supabase (`products`, `orders`, `order_items` tables + `product-images` Storage bucket).
+- **Orders:** Saved to Supabase first via a `SECURITY DEFINER` RPC (`create_order`) that verifies stock and authoritative prices on the server, then opens `https://wa.me/<NEXT_PUBLIC_WHATSAPP_NUMBER>?text=...` with the generated order reference (`ZN-YYYYMMDD-XXXX`).
+- **Owner Portal:** Protected `/admin` dashboard (`/admin/products`, `/admin/orders`) authenticated with Supabase Auth (`OWNER_EMAIL` only).
 
 ---
 
-## 1. Running Locally
+## 1. Supabase Setup
 
-1. Install dependencies (if not already installed):
-   ```powershell
-   npm install
-   ```
+1. Open your Supabase project (`https://tmontiwkxefniloesrqp.supabase.co`).
+2. Open **SQL Editor** and open [`supabase/schema.sql`](supabase/schema.sql):
+   - Replace `REPLACE_WITH_YOUR_OWNER_EMAIL@example.com` inside `public.is_owner()` with your exact owner email address.
+   - Run the full SQL script. This creates `products`, `orders`, `order_items`, RLS policies, the `product-images` public Storage bucket, and the `create_order` RPC function.
+3. In **Authentication -> Users**, click **Add User** (or **Invite User**) and create your single owner account using that exact email and a strong password.
+4. In **Authentication -> Providers -> Email** (or **Sign In / Providers**), turn **OFF** *"Allow new users to sign up"* so public sign-ups are disabled.
 
-2. Create your local environment file from the template:
+---
+
+## 2. Environment Variables (Local & Vercel)
+
+### Local Setup (`.env.local`)
+1. Copy the template if needed:
    ```powershell
    Copy-Item .env.local.example .env.local
    ```
-   Edit `.env.local` and set your real WhatsApp number (country code + digits only, e.g. `919876543210` for India), site URL, and Instagram URL.
+2. Fill in all variables in `.env.local` (never commit `.env.local`):
+   - `NEXT_PUBLIC_WHATSAPP_NUMBER=919987994833` *(country code + digits only)*
+   - `NEXT_PUBLIC_SITE_URL=http://localhost:3000`
+   - `NEXT_PUBLIC_INSTAGRAM_URL=https://instagram.com/zinnorraa._`
+   - `NEXT_PUBLIC_SUPABASE_URL=https://tmontiwkxefniloesrqp.supabase.co`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY=<your anon or publishable key>`
+   - `SUPABASE_SERVICE_ROLE_KEY=<your service_role or secret key — server/local scripts only>`
+   - `OWNER_EMAIL=<your exact owner email>`
 
-3. Start the development server:
+### Vercel Environment Variables
+In **Vercel Dashboard -> Project Settings -> Environment Variables**, add:
+- `NEXT_PUBLIC_WHATSAPP_NUMBER` (`919987994833`)
+- `NEXT_PUBLIC_SITE_URL` (`https://your-domain.com`)
+- `NEXT_PUBLIC_INSTAGRAM_URL` (`https://instagram.com/zinnorraa._`)
+- `NEXT_PUBLIC_SUPABASE_URL` (`https://tmontiwkxefniloesrqp.supabase.co`)
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `OWNER_EMAIL`
+- `SUPABASE_SERVICE_ROLE_KEY` *(optional server-side; only add if needed by future server tasks—never prefix with `NEXT_PUBLIC_`)*
+
+> **Important:** `NEXT_PUBLIC_*` environment variables (including `NEXT_PUBLIC_WHATSAPP_NUMBER`) are baked into the client bundle at **build time**. Whenever you add or change them in Vercel, trigger a **Redeploy** so the live site picks them up.
+
+---
+
+## 3. Running Locally
+
+```powershell
+npm install
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+---
+
+## 4. Importing Instagram Products (Batch Seed)
+
+1. Follow [`import/INSTRUCTIONS.md`](import/INSTRUCTIONS.md) to populate `import/products.csv` and save images in `import/images/`.
+2. Run the idempotent importer:
    ```powershell
-   npm run dev
+   npx tsx scripts/seed-from-import.ts
    ```
-   Open [http://localhost:3000](http://localhost:3000).
+   Images are resized to a maximum width of `1600px`, converted to `.webp` via `sharp`, and uploaded to Supabase Storage (`product-images`). Re-running updates existing rows by `slug` without creating duplicates.
+3. Once finished, add `import/` to `.gitignore` if you want to keep raw CSV/notes local.
 
 ---
 
-## 2. Adding & Managing Products (Local Owner Portal)
+## 5. Managing Products & Orders Online (`/admin`)
 
-While `npm run dev` is running locally, open:
-- [http://localhost:3000/admin/products](http://localhost:3000/admin/products)
+Open `/admin` (or `/admin/login`) on your live site or locally, and sign in with your `OWNER_EMAIL` and password.
 
-From the Owner Portal you can:
-- **Add new products** (`/admin/products/new`): enter name, description, price (INR), category, stock status, and upload multiple images.
-  - Images are automatically resized to a maximum width of `1600px`, converted to `.webp` using `sharp`, and saved under `public/products/<slug>/`.
-  - A unique URL slug is generated automatically.
-- **Edit products**, **Hide / Unhide** from `/shop`, **Mark Sold Out / In Stock**, or **Delete** products (with confirmation, removing both the JSON entry and the product's image folder).
-
-> **Important:** After adding or editing products locally, commit and push your changes (`data/products.json` and `public/products/...`) to publish updates to the live site.
-
-> **Security:** Every `/admin` page, `/api/admin/*` route, and `src/proxy.ts` enforces `process.env.NODE_ENV === "development"`. In production (`next build` / `next start` / Vercel), all `/admin` and `/api/admin` routes return **404** and the admin link is hidden.
+- **Add / Edit Products (`/admin/products`):**
+  - Upload multiple photos (automatically compressed to max `1600px` WebP and stored in `product-images`).
+  - Toggle **Published / Hidden** or **In Stock / Sold Out**, edit prices/details, or delete products.
+  - Changes invalidate Next.js route caches immediately so updates appear on `/`, `/shop`, and `/product/[slug]` **without redeploying**.
+- **Manage Orders (`/admin/orders`):**
+  - View incoming orders saved before WhatsApp handoff, update order status (`pending`, `confirmed`, `paid`, `shipped`, `delivered`, `cancelled`), and tap **Message customer on WhatsApp** directly from your phone.
 
 ---
 
-## 3. Publishing to GitHub & Vercel
+## 6. Deploying & Redeploying on Vercel
 
-1. **Create a GitHub repository** (private or public) and push your code:
+1. Push your commits to GitHub (`vedx04/Zinnorraa`):
    ```powershell
-   git add .
-   git commit -m "Initial Zinnorraa storefront"
-   git branch -M main
-   git remote add origin https://github.com/<your-username>/zinnorraa.git
-   git push -u origin main
+   git push origin main
    ```
-   *(Never commit `.env.local`; it is already ignored by `.gitignore`.)*
-
-2. **Deploy on Vercel:**
-   - Go to [vercel.com](https://vercel.com), click **Add New Project**, and import your GitHub repository.
-   - In **Environment Variables**, add:
-     - `NEXT_PUBLIC_WHATSAPP_NUMBER` (e.g. `919876543210`)
-     - `NEXT_PUBLIC_SITE_URL` (e.g. `https://zinnorraa.com`)
-     - `NEXT_PUBLIC_INSTAGRAM_URL` (e.g. `https://instagram.com/zinnorraa._`)
-   - Click **Deploy**.
-   - Every time you add/edit products locally via `/admin` and run `git commit` + `git push`, Vercel automatically rebuilds and publishes the updated storefront.
-
----
-
-## 4. Connecting a Custom Domain on Vercel
-
-1. Open your project in the **Vercel Dashboard** -> **Settings** -> **Domains**.
-2. Enter your domain (e.g. `zinnorraa.com` and `www.zinnorraa.com`) and click **Add**.
-3. Update your DNS records at your domain registrar (GoDaddy, Namecheap, Cloudflare, etc.) as instructed by Vercel (typically an `A` record pointing `@` to `76.76.21.21` and a `CNAME` record pointing `www` to `cname.vercel-dns.com`).
-4. Once SSL is provisioned, update `NEXT_PUBLIC_SITE_URL` in Vercel **Environment Variables** to `https://zinnorraa.com` and redeploy so Open Graph tags, `robots.txt`, and `sitemap.xml` use your live domain.
-
----
-
-## 5. Upgrading to Supabase Later
-
-All product reads and writes are isolated inside a single data-access module:
-- **`src/lib/products.ts`**
-
-No page, layout, or UI component reads or writes `data/products.json` directly. When you are ready to move to a live database and cloud image storage:
-
-1. **Replace `src/lib/products.ts`:**
-   Swap the file-system calls (`readProductsFromDisk` / `writeProductsToDisk`) inside `getProducts`, `getAdminProducts`, `getAdminProductsForApi`, `getProductBySlug`, `getProductById`, `getCategories`, `generateUniqueSlug`, `createProduct`, `updateProduct`, and `deleteProduct` with queries to your Supabase `products` table. Keep the exported function signatures and `Product` type from `src/lib/schemas.ts` unchanged so none of the pages need rewrites.
-2. **Replace `src/lib/media.ts`:**
-   Instead of writing WebP buffers to `public/products/<slug>/`, upload the `sharp`-processed WebP buffers directly to a Supabase Storage bucket and return the public image URLs.
-3. **Add authentication to `/admin`:**
-   Replace the `NODE_ENV === "development"` gate in `src/lib/admin-guard.ts` and `src/proxy.ts` with Supabase Auth session checks so you can manage products directly in production.
+2. Vercel builds and deploys automatically on every push to `main`.
+3. Whenever you change any `NEXT_PUBLIC_*` environment variable in Vercel, go to **Deployments -> ... -> Redeploy**.
