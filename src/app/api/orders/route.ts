@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createOrderViaRpc } from "@/lib/orders";
+import { errorResponse } from "@/lib/api";
+import { createOrder } from "@/lib/orders";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { orderCreatePayloadSchema } from "@/lib/schemas";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
@@ -47,10 +48,7 @@ export async function POST(request: Request) {
 
     if (!parsed.success) {
       return NextResponse.json(
-        {
-          error: parsed.error.issues[0]?.message ?? "Invalid order details",
-          issues: parsed.error.issues,
-        },
+        { error: parsed.error.issues[0]?.message ?? "Invalid order details" },
         { status: 400 }
       );
     }
@@ -62,22 +60,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const created = await createOrderViaRpc(
+    const created = await createOrder(
       parsed.data.customer,
       parsed.data.items
     );
 
-    return NextResponse.json(
-      {
-        orderNumber: created.orderNumber,
-        total: created.total,
-        items: created.items,
-      },
-      { status: 201 }
-    );
+    return NextResponse.json(created, { status: 201 });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unable to save your order";
-    return NextResponse.json({ error: message }, { status: 400 });
+    return errorResponse(error);
   }
 }

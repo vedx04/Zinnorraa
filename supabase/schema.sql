@@ -24,7 +24,7 @@ set search_path = ''
 as $$
   select
     auth.role() = 'authenticated'
-    and lower(coalesce(auth.jwt() ->> 'email', '')) = lower('REPLACE_WITH_YOUR_OWNER_EMAIL@example.com');
+    and lower(coalesce(auth.jwt() ->> 'email', '')) = lower('zinnorafinejewels@gmail.com');
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -68,7 +68,7 @@ create index if not exists orders_created_at_idx
 create table if not exists public.order_items (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references public.orders(id) on delete cascade,
-  product_id uuid not null references public.products(id) on delete restrict,
+  product_id uuid references public.products(id) on delete set null,
   product_name text not null,
   quantity integer not null check (quantity > 0 and quantity <= 20),
   price_at_purchase numeric(12, 2) not null check (price_at_purchase > 0)
@@ -129,6 +129,13 @@ create policy "Owner can update orders"
   to authenticated
   using (public.is_owner())
   with check (public.is_owner());
+
+drop policy if exists "Owner can delete orders" on public.orders;
+create policy "Owner can delete orders"
+  on public.orders
+  for delete
+  to authenticated
+  using (public.is_owner());
 
 -- Order items: owner read only (written only by SECURITY DEFINER create_order)
 drop policy if exists "Owner can view order items" on public.order_items;

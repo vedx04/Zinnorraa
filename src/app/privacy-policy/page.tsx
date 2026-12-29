@@ -12,32 +12,31 @@ export default function PrivacyPolicyPage() {
     <PolicyPageShell
       eyebrow="Legal"
       title="Privacy Policy"
-      lastUpdated="[Placeholder Date — Update Before Launch]"
       sections={[
         {
           heading: "1. Information We Collect",
           body: [
-            "When you place an order through Zinnorraa, we ask for your name, phone/WhatsApp number, delivery address, and any optional order notes directly within the WhatsApp checkout message you choose to send.",
-            "Your shopping bag is stored locally in your own browser (localStorage) and is not transmitted to any database or third-party tracking server by this website.",
+            "When you place an order, we collect your name, phone/WhatsApp number, delivery address, and any order notes you enter. These are saved with your order in our database.",
+            "Your shopping bag is stored in your own browser until you place an order.",
           ],
         },
         {
           heading: "2. How We Use Your Information",
           body: [
-            "We use the details you share over WhatsApp solely to confirm your jewellery order, coordinate payment, arrange tracked shipping, and provide customer support.",
-            "[Placeholder] Zinnorraa does not sell, rent, or trade customer contact details with third parties.",
+            "We use your details to confirm your order, coordinate payment, arrange shipping, and provide customer support.",
+            "We do not sell or rent your contact details.",
           ],
         },
         {
           heading: "3. Third-Party Services",
           body: [
-            "Clicking 'Place order on WhatsApp' redirects you to WhatsApp (a Meta service) so you can send your pre-filled order message. Interactions inside WhatsApp or Instagram (@zinnorraa._) are governed by their respective privacy policies.",
+            "This website relies on hosting and database providers to store order information. Placing an order opens WhatsApp (a Meta service) so you can send your order message. Interactions on WhatsApp or Instagram are governed by their own privacy policies.",
           ],
         },
         {
           heading: "4. Contact & Data Requests",
           body: [
-            "[Placeholder] For questions about your personal information or to request deletion of past order records, please message us on Instagram (@zinnorraa._) or email [hello@zinnorraa.example].",
+            `To ask about your information or request deletion of your order records, email ${SITE_CONFIG.email} or message us on Instagram (${SITE_CONFIG.instagramHandle}).`,
           ],
         },
       ]}

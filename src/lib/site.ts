@@ -4,6 +4,7 @@ export const SITE_CONFIG = {
   description:
     "Discover Zinnorraa — curated minimal and festive jewellery handcrafted in warm gold tones. Shop necklaces, earrings, rings, and bracelets with effortless WhatsApp ordering.",
   instagramHandle: "@zinnorraa._",
+  email: "zinnorafinejewels@gmail.com",
   instagramUrl:
     process.env.NEXT_PUBLIC_INSTAGRAM_URL || "https://instagram.com/zinnorraa._",
   siteUrl: (

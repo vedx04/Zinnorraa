@@ -4,16 +4,12 @@ import { requireOwnerOrRedirect } from "@/lib/admin-guard";
 
 async function ProtectedNewProduct() {
   await requireOwnerOrRedirect();
-  return <AdminProductForm mode="create" />;
+  return <AdminProductForm />;
 }
 
 export default function AdminNewProductPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="mx-auto h-96 max-w-3xl animate-pulse rounded-3xl bg-surface" />
-      }
-    >
+    <Suspense fallback={<div className="skeleton mx-auto h-96 max-w-3xl" />}>
       <ProtectedNewProduct />
     </Suspense>
   );

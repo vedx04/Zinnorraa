@@ -28,13 +28,100 @@ html {
   scroll-behavior: smooth;
 }
 
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
 body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+  overflow-wrap: break-word;
 }
 
 ::selection {
   background-color: #e8d8b9;
   color: #1f1a16;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .container-page {
+    @apply mx-auto w-full max-w-6xl px-4 sm:px-6;
+  }
+
+  .eyebrow {
+    @apply text-xs font-semibold uppercase tracking-[0.22em] text-accent-hover;
+  }
+
+  .page-title {
+    @apply font-serif text-3xl font-medium tracking-tight text-foreground sm:text-5xl;
+  }
+
+  .section-title {
+    @apply font-serif text-3xl font-medium tracking-tight text-foreground sm:text-4xl;
+  }
+
+  .card {
+    @apply rounded-3xl border border-border bg-card;
+  }
+
+  .skeleton {
+    @apply animate-pulse rounded-2xl bg-surface;
+  }
+
+  .btn {
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border px-5 py-2.5 text-center text-xs font-semibold uppercase tracking-[0.16em] transition disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply border-foreground bg-foreground text-card hover:border-accent hover:bg-accent;
+  }
+
+  .btn-secondary {
+    @apply border-border bg-card text-foreground hover:border-foreground;
+  }
+
+  .btn-outline-danger {
+    @apply border-red-300 bg-card text-red-700 hover:bg-red-50;
+  }
+
+  .btn-danger {
+    @apply border-red-700 bg-red-700 text-white hover:bg-red-800;
+  }
+
+  .chip {
+    @apply inline-flex min-h-10 shrink-0 cursor-pointer items-center rounded-full border border-border bg-card px-4 text-xs font-medium uppercase tracking-[0.14em] text-muted transition hover:border-foreground hover:text-foreground;
+  }
+
+  .chip-active {
+    @apply border-foreground bg-foreground text-card hover:text-card;
+  }
+
+  .badge {
+    @apply inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em];
+  }
+
+  .label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-[0.14em] text-foreground;
+  }
+
+  /* 16px on small screens stops iOS from zooming into focused inputs. */
+  .field {
+    @apply w-full min-w-0 rounded-xl border border-border bg-background px-4 py-3 text-base text-foreground placeholder:text-muted/60 focus:border-accent focus:outline-none sm:text-sm;
+  }
+
+  .alert-error {
+    @apply rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800;
+  }
+
+  .product-grid {
+    @apply grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 md:grid-cols-3 lg:grid-cols-4;
+  }
 }

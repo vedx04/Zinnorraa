@@ -4,34 +4,15 @@ import { requireOwnerOrRedirect } from "@/lib/admin-guard";
 import { getAdminProducts } from "@/lib/products";
 
 async function AdminProductsLoader() {
-  await requireOwnerOrRedirect();
-  const products = await getAdminProducts();
-  return <AdminProductTable initialProducts={products} />;
+  const { supabase } = await requireOwnerOrRedirect();
+  return <AdminProductTable products={await getAdminProducts(supabase)} />;
 }
 
 export default function AdminProductsPage() {
   return (
     <section>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-serif text-3xl font-medium text-foreground sm:text-4xl">
-            Manage Products
-          </h1>
-          <p className="mt-1 text-sm text-muted">
-            Create, edit, publish/hide, mark sold out, or delete products in
-            Supabase.
-          </p>
-        </div>
-      </div>
-
-      <Suspense
-        fallback={
-          <div className="space-y-3">
-            <div className="h-28 animate-pulse rounded-3xl bg-surface" />
-            <div className="h-28 animate-pulse rounded-3xl bg-surface" />
-          </div>
-        }
-      >
+      <h1 className="section-title mb-6">Manage Products</h1>
+      <Suspense fallback={<div className="skeleton h-44" />}>
         <AdminProductsLoader />
       </Suspense>
     </section>

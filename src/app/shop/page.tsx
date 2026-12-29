@@ -1,96 +1,158 @@
 import type { Metadata } from "next";
+import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ProductCard } from "@/components/product-card";
 import { ProductGridSkeleton } from "@/components/product-grid-skeleton";
-import { getCategories, getProducts } from "@/lib/products";
+import { getProducts } from "@/lib/products";
 import { SITE_CONFIG } from "@/lib/site";
+
+const description =
+  "Explore Zinnorraa's curated collection of necklaces, earrings, rings, and bracelets. Order directly via WhatsApp.";
 
 export const metadata: Metadata = {
   title: "Shop Jewellery",
-  description: `Explore Zinnorraa's curated collection of necklaces, earrings, rings, and cuffs. Order directly via WhatsApp.`,
+  description,
   openGraph: {
     title: `Shop Jewellery | ${SITE_CONFIG.brandName}`,
-    description: `Explore Zinnorraa's curated collection of necklaces, earrings, rings, and cuffs.`,
+    description,
     url: `${SITE_CONFIG.siteUrl}/shop`,
   },
 };
 
-async function ShopCatalog({
-  searchParamsPromise,
-}: {
-  searchParamsPromise: Promise<{ category?: string }>;
-}) {
-  const resolvedParams = await searchParamsPromise;
-  const activeCategory = resolvedParams.category?.trim() || "All";
+const SORT_OPTIONS = [
+  { value: "newest", label: "Newest" },
+  { value: "price-asc", label: "Price: Low to High" },
+  { value: "price-desc", label: "Price: High to Low" },
+];
 
-  const [categories, products] = await Promise.all([
-    getCategories(),
-    getProducts({
-      category: activeCategory === "All" ? undefined : activeCategory,
-    }),
-  ]);
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-  const filterOptions = ["All", ...categories];
+function shopHref(params: Record<string, string>): string {
+  const query = new URLSearchParams(
+    Object.entries(params).filter(([, value]) => value)
+  ).toString();
+  return query ? `/shop?${query}` : "/shop";
+}
+
+async function ShopCatalog({ searchParams }: { searchParams: SearchParams }) {
+  const raw = await searchParams;
+  const read = (key: string) => {
+    const value = raw[key];
+    return (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
+  };
+  const category = read("category");
+  const q = read("q");
+  const sort = read("sort");
+  const activeSort = SORT_OPTIONS.some((option) => option.value === sort)
+    ? sort
+    : "newest";
+
+  const allProducts = await getProducts();
+  const categories = [...new Set(allProducts.map((p) => p.category))].sort();
+  const needle = q.toLowerCase();
+  const products = allProducts.filter(
+    (product) =>
+      (!category ||
+        product.category.toLowerCase() === category.toLowerCase()) &&
+      `${product.name} ${product.category} ${product.description}`
+        .toLowerCase()
+        .includes(needle)
+  );
+  if (activeSort !== "newest") {
+    const direction = activeSort === "price-asc" ? 1 : -1;
+    products.sort((a, b) => (a.price - b.price) * direction);
+  }
 
   return (
     <>
-      <div
-        className="mb-8 flex items-center gap-2 overflow-x-auto pb-2"
-        role="navigation"
-        aria-label="Filter jewellery by category"
-      >
-        {filterOptions.map((category) => {
-          const isSelected =
-            category.toLowerCase() === activeCategory.toLowerCase();
-          const href =
-            category === "All"
-              ? "/shop"
-              : `/shop?category=${encodeURIComponent(category)}`;
+      <Form action="/shop" className="mb-4 flex gap-2">
+        {category && <input type="hidden" name="category" value={category} />}
+        {activeSort !== "newest" && (
+          <input type="hidden" name="sort" value={activeSort} />
+        )}
+        <input
+          key={q}
+          type="search"
+          name="q"
+          defaultValue={q}
+          placeholder="Search jewellery"
+          aria-label="Search jewellery"
+          className="field"
+        />
+        <button type="submit" className="btn btn-primary">
+          Search
+        </button>
+      </Form>
 
+      <nav
+        aria-label="Filter by category"
+        className="flex gap-2 overflow-x-auto pb-2"
+      >
+        {["", ...categories].map((option) => {
+          const active = option.toLowerCase() === category.toLowerCase();
           return (
             <Link
-              key={category}
-              href={href}
-              aria-current={isSelected ? "page" : undefined}
-              className={`shrink-0 rounded-full px-4 py-2 text-xs font-medium uppercase tracking-[0.16em] transition ${
-                isSelected
-                  ? "bg-foreground text-card"
-                  : "border border-border bg-card text-muted hover:border-foreground hover:text-foreground"
-              }`}
+              key={option || "all"}
+              href={shopHref({ category: option, q, sort })}
+              aria-current={active ? "page" : undefined}
+              className={`chip ${active ? "chip-active" : ""}`}
             >
-              {category}
+              {option || "All"}
             </Link>
           );
         })}
-      </div>
+      </nav>
+
+      <nav
+        aria-label="Sort products"
+        className="mt-2 flex items-center gap-2 overflow-x-auto pb-2"
+      >
+        <span className="shrink-0 text-xs text-muted">Sort</span>
+        {SORT_OPTIONS.map((option) => {
+          const active = option.value === activeSort;
+          return (
+            <Link
+              key={option.value}
+              href={shopHref({
+                category,
+                q,
+                sort: option.value === "newest" ? "" : option.value,
+              })}
+              aria-current={active ? "true" : undefined}
+              className={`chip ${active ? "chip-active" : ""}`}
+            >
+              {option.label}
+            </Link>
+          );
+        })}
+      </nav>
+
+      <p className="mb-5 mt-3 text-xs text-muted">
+        {products.length} {products.length === 1 ? "piece" : "pieces"}
+      </p>
 
       {products.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-card px-6 py-16 text-center">
-          <p className="font-serif text-3xl text-foreground">
-            No pieces found in this category
-          </p>
+        <div className="card px-6 py-16 text-center">
+          <p className="font-serif text-3xl">No pieces found</p>
           <p className="mt-2 text-sm text-muted">
-            {activeCategory !== "All"
-              ? "Try viewing all categories to discover our available pieces."
-              : "New jewellery drops are added regularly. Check back soon or follow @zinnorraa._."}
+            {category || q
+              ? "Try a different search or view the whole collection."
+              : `New drops are added regularly. Follow ${SITE_CONFIG.instagramHandle}.`}
           </p>
-          {activeCategory !== "All" && (
-            <Link
-              href="/shop"
-              className="mt-6 inline-flex rounded-full bg-foreground px-6 py-3 text-xs font-medium uppercase tracking-[0.18em] text-card transition hover:bg-accent"
-            >
+          {(category || q) && (
+            <Link href="/shop" className="btn btn-primary mt-6">
               View All Pieces
             </Link>
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-6 lg:grid-cols-4">
+        <div className="product-grid">
           {products.map((product, index) => (
             <ProductCard
               key={product.id}
               product={product}
-              priority={index < 4}
+              eager={index < 4}
             />
           ))}
         </div>
@@ -102,25 +164,16 @@ async function ShopCatalog({
 export default function ShopPage({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string }>;
+  searchParams: SearchParams;
 }) {
   return (
-    <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
-      <div className="mb-8 border-b border-border pb-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.24em] text-accent-hover">
-          The Collection
-        </p>
-        <h1 className="mt-2 font-serif text-4xl font-medium tracking-tight text-foreground sm:text-5xl">
-          Shop Zinnorraa
-        </h1>
-        <p className="mt-2 max-w-xl text-sm text-muted">
-          Curated, small-batch jewellery. Out-of-stock pieces are marked sold out
-          until restocked.
-        </p>
+    <section className="container-page py-8 sm:py-14">
+      <div className="mb-6 border-b border-border pb-5">
+        <p className="eyebrow">The Collection</p>
+        <h1 className="page-title mt-2">Shop Zinnorraa</h1>
       </div>
-
       <Suspense fallback={<ProductGridSkeleton count={8} />}>
-        <ShopCatalog searchParamsPromise={searchParams} />
+        <ShopCatalog searchParams={searchParams} />
       </Suspense>
     </section>
   );

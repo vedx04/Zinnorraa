@@ -8,11 +8,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { CartItem, Product } from "@/lib/schemas";
+import { type CartItem, MAX_ITEM_QTY, type Product } from "@/lib/schemas";
 
 const STORAGE_KEY = "zinnorraa_cart_v1";
 const CART_EVENT = "zinnorraa-cart-updated";
-const MAX_ITEM_QTY = 20;
 
 interface CartContextValue {
   items: CartItem[];

@@ -1,49 +1,71 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { connection } from "next/server";
-import {
-  type CheckoutFormInput,
-  type OrderItemRecord,
-  type OrderRecord,
-  type OrderStatus,
-  ORDER_STATUSES,
-  type WhatsAppOrderLineItem,
+import { ApiError } from "@/lib/api";
+import type {
+  CheckoutForm,
+  OrderLineItem,
+  OrderRecord,
+  OrderStatus,
 } from "@/lib/schemas";
 import { createAnonSupabaseClient } from "@/lib/supabase/anon";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
 
-interface RpcOrderItem {
-  product_id: string;
+const COLUMNS =
+  "id, order_number, customer_name, phone, address, notes, total, status, created_at, order_items (id, product_name, quantity, price_at_purchase)";
+
+interface LineItemRow {
   product_name: string;
   quantity: number;
   price_at_purchase: number | string;
 }
 
-interface RpcCreateOrderResponse {
-  order_id: string;
+interface OrderRow {
+  id: string;
   order_number: string;
+  customer_name: string;
+  phone: string;
+  address: string;
+  notes: string;
   total: number | string;
-  items: RpcOrderItem[];
+  status: OrderStatus;
+  created_at: string;
+  order_items: Array<LineItemRow & { id: string }>;
 }
 
-export interface CreatedOrderResult {
-  orderId: string;
-  orderNumber: string;
-  total: number;
-  items: WhatsAppOrderLineItem[];
+function toLineItem(row: LineItemRow): OrderLineItem {
+  return {
+    productName: row.product_name,
+    quantity: Number(row.quantity),
+    priceAtPurchase: Number(row.price_at_purchase),
+  };
 }
 
-export async function createOrderViaRpc(
-  customer: Pick<CheckoutFormInput, "name" | "phone" | "address" | "notes">,
+function toOrder(row: OrderRow): OrderRecord {
+  return {
+    id: row.id,
+    orderNumber: row.order_number,
+    customerName: row.customer_name,
+    phone: row.phone,
+    address: row.address,
+    notes: row.notes,
+    total: Number(row.total),
+    status: row.status,
+    createdAt: row.created_at,
+    items: row.order_items.map((item) => ({
+      id: item.id,
+      ...toLineItem(item),
+    })),
+  };
+}
+
+export async function createOrder(
+  customer: CheckoutForm,
   items: Array<{ productId: string; quantity: number }>
-): Promise<CreatedOrderResult> {
-  const supabase = createAnonSupabaseClient();
-
-  const { data, error } = await supabase.rpc("create_order", {
+) {
+  const { data, error } = await createAnonSupabaseClient().rpc("create_order", {
     customer: {
       name: customer.name,
       phone: customer.phone,
       address: customer.address,
-      notes: customer.notes ?? "",
+      notes: customer.notes,
     },
     items: items.map((item) => ({
       product_id: item.productId,
@@ -55,106 +77,71 @@ export async function createOrderViaRpc(
     throw new Error(error?.message || "Unable to place order right now");
   }
 
-  const result = data as RpcCreateOrderResponse;
+  const result = data as {
+    order_number: string;
+    total: number | string;
+    items: LineItemRow[];
+  };
   return {
-    orderId: result.order_id,
     orderNumber: result.order_number,
     total: Number(result.total),
-    items: (result.items ?? []).map((item) => ({
-      productName: item.product_name,
-      quantity: Number(item.quantity),
-      priceAtPurchase: Number(item.price_at_purchase),
-    })),
-  };
-}
-
-interface OrderRow {
-  id: string;
-  order_number: string;
-  customer_name: string;
-  phone: string;
-  address: string;
-  notes: string;
-  total: number | string;
-  status: string;
-  created_at: string;
-  order_items: Array<{
-    id: string;
-    order_id: string;
-    product_id: string;
-    product_name: string;
-    quantity: number;
-    price_at_purchase: number | string;
-  }> | null;
-}
-
-function mapOrderRow(row: OrderRow): OrderRecord {
-  const validStatus = ORDER_STATUSES.includes(row.status as OrderStatus)
-    ? (row.status as OrderStatus)
-    : "pending";
-
-  const items: OrderItemRecord[] = (row.order_items ?? []).map((item) => ({
-    id: item.id,
-    orderId: item.order_id,
-    productId: item.product_id,
-    productName: item.product_name,
-    quantity: Number(item.quantity),
-    priceAtPurchase: Number(item.price_at_purchase),
-  }));
-
-  return {
-    id: row.id,
-    orderNumber: row.order_number,
-    customerName: row.customer_name,
-    phone: row.phone,
-    address: row.address,
-    notes: row.notes,
-    total: Number(row.total),
-    status: validStatus,
-    createdAt: row.created_at,
-    items,
+    items: result.items.map(toLineItem),
   };
 }
 
 export async function getAdminOrders(
-  supabaseClient?: SupabaseClient
+  supabase: SupabaseClient
 ): Promise<OrderRecord[]> {
-  await connection();
-  const supabase = supabaseClient ?? (await createServerSupabaseClient());
-
   const { data, error } = await supabase
     .from("orders")
-    .select(
-      "id, order_number, customer_name, phone, address, notes, total, status, created_at, order_items (id, order_id, product_id, product_name, quantity, price_at_purchase)"
-    )
+    .select(COLUMNS)
     .order("created_at", { ascending: false });
 
   if (error) {
     throw new Error(`Failed to load orders: ${error.message}`);
   }
-
-  return ((data ?? []) as OrderRow[]).map(mapOrderRow);
+  return (data as OrderRow[]).map(toOrder);
 }
 
 export async function updateOrderStatus(
-  orderId: string,
+  id: string,
   status: OrderStatus,
-  supabaseClient?: SupabaseClient
-): Promise<OrderRecord | null> {
-  const supabase = supabaseClient ?? (await createServerSupabaseClient());
-
+  supabase: SupabaseClient
+): Promise<void> {
   const { data, error } = await supabase
     .from("orders")
     .update({ status })
-    .eq("id", orderId)
-    .select(
-      "id, order_number, customer_name, phone, address, notes, total, status, created_at, order_items (id, order_id, product_id, product_name, quantity, price_at_purchase)"
-    )
+    .eq("id", id)
+    .select("id")
     .maybeSingle();
 
   if (error) {
     throw new Error(`Failed to update order status: ${error.message}`);
   }
+  if (!data) {
+    throw new ApiError("Order not found", 404);
+  }
+}
 
-  return data ? mapOrderRow(data as OrderRow) : null;
+export async function deleteOrder(
+  id: string,
+  supabase: SupabaseClient
+): Promise<void> {
+  const { data, error } = await supabase
+    .from("orders")
+    .delete()
+    .eq("id", id)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to delete order: ${error.message}`);
+  }
+  // Without a delete policy, RLS silently removes nothing.
+  if (!data) {
+    throw new ApiError(
+      "Order was not deleted. Run supabase/allow-delete.sql once in the Supabase SQL Editor, then try again.",
+      409
+    );
+  }
 }

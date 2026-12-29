@@ -4,7 +4,7 @@ import { SITE_CONFIG } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Shipping Policy",
-  description: `Shipping and dispatch timelines for ${SITE_CONFIG.brandName}.`,
+  description: `Shipping and dispatch information for ${SITE_CONFIG.brandName}.`,
 };
 
 export default function ShippingPolicyPage() {
@@ -12,30 +12,29 @@ export default function ShippingPolicyPage() {
     <PolicyPageShell
       eyebrow="Delivery"
       title="Shipping Policy"
-      lastUpdated="[Placeholder Date — Update Before Launch]"
       sections={[
         {
-          heading: "1. Processing & Dispatch Time",
+          heading: "1. Processing & Dispatch",
           body: [
-            "[Placeholder] Ready-to-ship pieces are typically packed and dispatched within [2–3 business days] after order confirmation and payment on WhatsApp.",
+            "Orders are packed and dispatched after confirmation and payment on WhatsApp. We share the expected dispatch date when we confirm your order.",
           ],
         },
         {
-          heading: "2. Delivery Timelines Across India",
+          heading: "2. Delivery Timelines",
           body: [
-            "[Placeholder] Standard pan-India delivery takes approximately [4–7 business days] after dispatch, depending on your city or PIN code. Remote locations may take slightly longer.",
+            "Delivery time depends on your city and PIN code. Remote locations may take longer.",
           ],
         },
         {
           heading: "3. Shipping Charges",
           body: [
-            "[Placeholder] Shipping charges (if applicable, or free shipping threshold such as orders above ₹1,999) will be confirmed clearly in your WhatsApp order summary before payment.",
+            "Any shipping charge is confirmed with you on WhatsApp before payment.",
           ],
         },
         {
           heading: "4. Order Tracking",
           body: [
-            "[Placeholder] Once dispatched, tracking details and courier partner links are sent directly to your WhatsApp number.",
+            "Once your parcel is dispatched, we send the tracking details to your WhatsApp number.",
           ],
         },
       ]}

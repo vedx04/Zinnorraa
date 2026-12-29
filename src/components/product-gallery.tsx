@@ -18,57 +18,50 @@ export function ProductGallery({
   const currentImage = images[activeIndex] ?? images[0];
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="relative aspect-[4/5] w-full overflow-hidden rounded-2xl border border-border bg-surface">
-        {currentImage ? (
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-3 lg:max-w-none">
+      <div className="relative aspect-[4/5] overflow-hidden rounded-2xl border border-border bg-surface">
+        {currentImage && (
           <Image
             src={currentImage}
-            alt={`${productName} — view ${activeIndex + 1}`}
+            alt={productName}
             fill
-            priority
-            sizes="(max-width: 1024px) 100vw, 50vw"
-            className={`object-cover ${!inStock ? "opacity-80" : ""}`}
+            loading="eager"
+            fetchPriority="high"
+            sizes="(max-width: 1024px) min(100vw, 512px), 550px"
+            className={`object-cover ${inStock ? "" : "opacity-80"}`}
           />
-        ) : null}
-
+        )}
         {!inStock && (
-          <span className="absolute left-4 top-4 rounded-full bg-foreground/90 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-card">
+          <span className="badge absolute left-3 top-3 bg-foreground/90 text-card">
             Sold out
           </span>
         )}
       </div>
 
       {images.length > 1 && (
-        <div
-          className="grid grid-cols-5 gap-2.5 sm:gap-3"
-          role="list"
-          aria-label="Product image thumbnails"
-        >
-          {images.map((image, index) => {
-            const isActive = index === activeIndex;
-            return (
-              <button
-                key={`${image}-${index}`}
-                type="button"
-                onClick={() => setActiveIndex(index)}
-                aria-label={`View image ${index + 1} of ${productName}`}
-                aria-current={isActive ? "true" : undefined}
-                className={`relative aspect-[4/5] overflow-hidden rounded-xl border transition ${
-                  isActive
-                    ? "border-accent ring-2 ring-accent/35"
-                    : "border-border opacity-75 hover:opacity-100"
-                }`}
-              >
-                <Image
-                  src={image}
-                  alt={`${productName} thumbnail ${index + 1}`}
-                  fill
-                  sizes="120px"
-                  className="object-cover"
-                />
-              </button>
-            );
-          })}
+        <div className="grid grid-cols-5 gap-2 sm:gap-3">
+          {images.map((image, index) => (
+            <button
+              key={image}
+              type="button"
+              onClick={() => setActiveIndex(index)}
+              aria-label={`View image ${index + 1} of ${productName}`}
+              aria-current={image === currentImage}
+              className={`relative aspect-[4/5] cursor-pointer overflow-hidden rounded-xl border transition ${
+                image === currentImage
+                  ? "border-accent ring-2 ring-accent/35"
+                  : "border-border opacity-75 hover:opacity-100"
+              }`}
+            >
+              <Image
+                src={image}
+                alt=""
+                fill
+                sizes="110px"
+                className="object-cover"
+              />
+            </button>
+          ))}
         </div>
       )}
     </div>

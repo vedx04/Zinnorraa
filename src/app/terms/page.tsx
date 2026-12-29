@@ -12,31 +12,30 @@ export default function TermsPage() {
     <PolicyPageShell
       eyebrow="Legal"
       title="Terms & Conditions"
-      lastUpdated="[Placeholder Date — Update Before Launch]"
       sections={[
         {
           heading: "1. Overview",
           body: [
-            "Welcome to Zinnorraa. By browsing this website and placing an order inquiry via WhatsApp, you agree to the terms outlined below.",
+            "By browsing this website and placing an order, you agree to the terms below.",
           ],
         },
         {
-          heading: "2. Product Availability & Pricing",
+          heading: "2. Availability & Pricing",
           body: [
-            "All prices are listed in Indian Rupees (INR) and are subject to change without prior notice. Pieces are curated in small batches; submitting an order message on WhatsApp is an order request until confirmed by our studio.",
-            "Slight variations in stone placement, polish, or tone may occur naturally in handcrafted jewellery and are part of each piece's character.",
+            "Prices are listed in Indian Rupees (INR) and may change without notice. An order is a request until we confirm it on WhatsApp.",
+            "Slight variations in stone placement, polish, or tone may occur in handcrafted jewellery.",
           ],
         },
         {
           heading: "3. Order Confirmation & Payment",
           body: [
-            "[Placeholder] Orders are confirmed directly on WhatsApp after verifying piece availability and shipping details. Accepted payment methods (such as UPI or bank transfer) will be shared by Zinnorraa on WhatsApp.",
+            "Orders are confirmed on WhatsApp after checking availability and shipping details. We share payment options there.",
           ],
         },
         {
           heading: "4. Intellectual Property",
           body: [
-            "All photography, product descriptions, branding, and visual elements on this website belong to Zinnorraa and may not be reproduced commercially without permission.",
+            "Photography, descriptions, and branding on this website belong to Zinnorraa and may not be reused commercially without permission.",
           ],
         },
       ]}

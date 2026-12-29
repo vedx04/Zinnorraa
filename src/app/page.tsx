@@ -35,13 +35,9 @@ async function NewArrivalsSection() {
   }
 
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-6 lg:grid-cols-4">
+    <div className="product-grid md:grid-cols-2 lg:grid-cols-4">
       {arrivals.map((product, index) => (
-        <ProductCard
-          key={product.id}
-          product={product}
-          priority={index < 2}
-        />
+        <ProductCard key={product.id} product={product} eager={index < 2} />
       ))}
     </div>
   );
@@ -73,7 +69,8 @@ async function HeroSpotlight() {
         src={featured.images[0]}
         alt={featured.name}
         fill
-        priority
+        loading="eager"
+        fetchPriority="high"
         sizes="(max-width: 1024px) 100vw, 45vw"
         className="object-cover transition duration-700 group-hover:scale-[1.03]"
       />
@@ -145,7 +142,7 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="mx-auto w-full max-w-md lg:col-span-5 lg:max-w-none">
+      <div className="mx-auto w-full max-w-md lg:col-span-5 lg:max-w-none">
             <Suspense
               fallback={
                 <div className="aspect-[4/5] w-full animate-pulse rounded-3xl bg-surface" />

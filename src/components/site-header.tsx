@@ -3,28 +3,29 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useCart } from "@/components/cart-provider";
+import { SITE_CONFIG } from "@/lib/site";
+
+const NAV_LINKS = [
+  { href: "/", label: "Home" },
+  { href: "/shop", label: "Shop" },
+  { href: "/#story", label: "Story" },
+  { href: "/contact", label: "Contact" },
+];
 
 export function SiteHeader() {
-  const { itemCount, isHydrated, openDrawer } = useCart();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  const navLinks = [
-    { href: "/", label: "Home" },
-    { href: "/shop", label: "Shop" },
-    { href: "/#story", label: "Story" },
-    { href: "/contact", label: "Contact" },
-  ];
+  const { itemCount, openDrawer } = useCart();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/80 bg-background/95 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-        <div className="flex items-center gap-3">
+      <div className="container-page flex h-16 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <button
             type="button"
-            onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border text-foreground md:hidden"
+            onClick={() => setMenuOpen((open) => !open)}
+            className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border md:hidden"
             aria-label="Toggle navigation menu"
-            aria-expanded={mobileMenuOpen}
+            aria-expanded={menuOpen}
           >
             <svg
               width="18"
@@ -36,19 +37,19 @@ export function SiteHeader() {
               strokeLinecap="round"
               aria-hidden="true"
             >
-              {mobileMenuOpen ? (
+              {menuOpen ? (
                 <path d="M6 6l12 12M18 6L6 18" />
               ) : (
                 <path d="M4 7h16M4 12h16M4 17h16" />
               )}
             </svg>
           </button>
-
           <Link
             href="/"
-            className="font-serif text-2xl font-semibold tracking-[0.16em] text-foreground uppercase sm:text-[1.65rem]"
+            onClick={() => setMenuOpen(false)}
+            className="truncate font-serif text-xl font-semibold uppercase tracking-[0.14em] sm:text-2xl"
           >
-            Zinnorraa
+            {SITE_CONFIG.brandName}
           </Link>
         </div>
 
@@ -56,7 +57,7 @@ export function SiteHeader() {
           aria-label="Main navigation"
           className="hidden items-center gap-8 md:flex"
         >
-          {navLinks.map((link) => (
+          {NAV_LINKS.map((link) => (
             <Link
               key={link.href}
               href={link.href}
@@ -67,69 +68,40 @@ export function SiteHeader() {
           ))}
         </nav>
 
-        <div className="flex items-center gap-2">
-          <Link
-            href="/cart"
-            className="hidden text-xs font-medium uppercase tracking-[0.16em] text-muted transition hover:text-foreground sm:inline-block mr-2"
-          >
-            Cart
-          </Link>
-          <button
-            type="button"
-            onClick={openDrawer}
-            className="relative inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-xs font-medium uppercase tracking-[0.15em] text-foreground transition hover:border-accent hover:text-accent-hover"
-            aria-label={`Open shopping bag${isHydrated && itemCount > 0 ? `, ${itemCount} items` : ""}`}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M6 7h12l1 13H5L6 7z" />
-              <path d="M9 7a3 3 0 0 1 6 0" />
-            </svg>
-            <span>Bag</span>
-            {isHydrated && itemCount > 0 && (
-              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-card">
-                {itemCount}
-              </span>
-            )}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={openDrawer}
+          className="chip gap-2 text-foreground"
+          aria-label={`Open shopping bag, ${itemCount} items`}
+        >
+          Bag
+          {itemCount > 0 && (
+            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-card">
+              {itemCount}
+            </span>
+          )}
+        </button>
       </div>
 
-      {mobileMenuOpen && (
+      {menuOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="border-t border-border bg-card px-6 py-4 md:hidden"
+          className="border-t border-border bg-card py-2 md:hidden"
         >
-          <ul className="flex flex-col gap-3">
-            {navLinks.map((link) => (
-              <li key={link.href}>
-                <Link
-                  href={link.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="block py-1.5 text-sm font-medium uppercase tracking-[0.16em] text-foreground"
-                >
-                  {link.label}
-                </Link>
-              </li>
-            ))}
-            <li>
-              <Link
-                href="/cart"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block py-1.5 text-sm font-medium uppercase tracking-[0.16em] text-foreground"
-              >
-                Bag &amp; Checkout
-              </Link>
-            </li>
+          <ul className="container-page">
+            {[...NAV_LINKS, { href: "/cart", label: "Bag & Checkout" }].map(
+              (link) => (
+                <li key={link.href}>
+                  <Link
+                    href={link.href}
+                    onClick={() => setMenuOpen(false)}
+                    className="block py-3 text-sm font-medium uppercase tracking-[0.16em]"
+                  >
+                    {link.label}
+                  </Link>
+                </li>
+              )
+            )}
           </ul>
         </nav>
       )}

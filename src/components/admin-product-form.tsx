@@ -1,419 +1,337 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { type ChangeEvent, type FormEvent, useState } from "react";
+import { apiRequest, errorMessage } from "@/lib/api-client";
+import { compressImage } from "@/lib/compress-image";
 import {
-  type ChangeEvent,
-  type FormEvent,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-import { PRODUCT_CATEGORIES, type Product } from "@/lib/schemas";
+  MAX_PRODUCT_IMAGES,
+  PRODUCT_CATEGORIES,
+  type Product,
+} from "@/lib/schemas";
 
-interface AdminProductFormProps {
-  mode: "create" | "edit";
-  initialProduct?: Product;
+const CUSTOM_CATEGORY = "__custom__";
+// Vercel rejects request bodies above 4.5 MB.
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+
+interface Photo {
+  url: string;
+  /** Set for photos that haven't been uploaded yet. */
+  file?: File;
 }
 
-const CUSTOM_CATEGORY_OPTION = "__custom__";
-
-export function AdminProductForm({
-  mode,
-  initialProduct,
-}: AdminProductFormProps) {
-  const router = useRouter();
-
-  const initialCategoryIsPreset = initialProduct
-    ? PRODUCT_CATEGORIES.includes(
-        initialProduct.category as (typeof PRODUCT_CATEGORIES)[number]
-      )
-    : true;
-
-  const [name, setName] = useState(initialProduct?.name ?? "");
-  const [description, setDescription] = useState(
-    initialProduct?.description ?? ""
-  );
-  const [price, setPrice] = useState(
-    initialProduct ? String(initialProduct.price) : ""
-  );
-  const [selectedCategory, setSelectedCategory] = useState(
-    initialProduct
-      ? initialCategoryIsPreset
-        ? initialProduct.category
-        : CUSTOM_CATEGORY_OPTION
-      : PRODUCT_CATEGORIES[0]
-  );
-  const [customCategory, setCustomCategory] = useState(
-    initialProduct && !initialCategoryIsPreset ? initialProduct.category : ""
-  );
-  const [inStock, setInStock] = useState(initialProduct?.inStock ?? true);
-  const [isPublished, setIsPublished] = useState(
-    initialProduct?.isPublished ?? true
+export function AdminProductForm({ product }: { product?: Product }) {
+  const initialCategory = product?.category ?? PRODUCT_CATEGORIES[0];
+  const isPreset = (PRODUCT_CATEGORIES as readonly string[]).includes(
+    initialCategory
   );
 
-  const [keptExistingImages, setKeptExistingImages] = useState<string[]>(
-    initialProduct?.images ?? []
+  const [category, setCategory] = useState(
+    isPreset ? initialCategory : CUSTOM_CATEGORY
   );
-  const [queuedFiles, setQueuedFiles] = useState<
-    Array<{ file: File; previewUrl: string }>
-  >([]);
-  const previewUrlsRef = useRef<string[]>([]);
-
+  const [isPublished, setIsPublished] = useState(product?.isPublished ?? true);
+  const [photos, setPhotos] = useState<Photo[]>(
+    () => product?.images.map((url) => ({ url })) ?? []
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const urls = previewUrlsRef.current;
-    return () => {
-      urls.forEach((url) => URL.revokeObjectURL(url));
-    };
-  }, []);
-
-  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
-    if (files.length === 0) {
-      return;
-    }
-    setQueuedFiles((prev) => {
-      const remainingSlots = Math.max(0, 10 - prev.length);
-      const additions = files.slice(0, remainingSlots).map((file) => {
-        const previewUrl = URL.createObjectURL(file);
-        previewUrlsRef.current.push(previewUrl);
-        return { file, previewUrl };
-      });
-      return [...prev, ...additions];
-    });
+  const addPhotos = (event: ChangeEvent<HTMLInputElement>) => {
+    const added = Array.from(event.target.files ?? [])
+      .slice(0, MAX_PRODUCT_IMAGES - photos.length)
+      .map((file) => ({ file, url: URL.createObjectURL(file) }));
+    setPhotos([...photos, ...added]);
     event.target.value = "";
   };
 
-  const removeNewFile = (index: number) => {
-    setQueuedFiles((prev) => {
-      const target = prev[index];
-      if (target) {
-        URL.revokeObjectURL(target.previewUrl);
-      }
-      return prev.filter((_, i) => i !== index);
-    });
+  const removePhoto = (photo: Photo) => {
+    if (photo.file) {
+      URL.revokeObjectURL(photo.url);
+    }
+    setPhotos(photos.filter((item) => item !== photo));
   };
 
-  const removeExistingImage = (imagePath: string) => {
-    setKeptExistingImages((prev) => prev.filter((img) => img !== imagePath));
+  const movePhoto = (from: number, to: number) => {
+    const next = [...photos];
+    next.splice(to, 0, ...next.splice(from, 1));
+    setPhotos(next);
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setErrorMessage(null);
-
-    const finalCategory =
-      selectedCategory === CUSTOM_CATEGORY_OPTION
-        ? customCategory.trim()
-        : selectedCategory;
-
-    if (keptExistingImages.length + queuedFiles.length === 0) {
-      setErrorMessage("Please upload at least one product image.");
+    setError(null);
+    if (photos.length === 0) {
+      setError("Please add at least one product image.");
       return;
     }
 
-    const formData = new FormData();
-    formData.append("name", name.trim());
-    formData.append("description", description.trim());
-    formData.append("price", price.trim());
-    formData.append("category", finalCategory);
-    formData.append("inStock", String(inStock));
-    formData.append("isPublished", String(isPublished));
-
-    for (const imgPath of keptExistingImages) {
-      formData.append("existingImages", imgPath);
+    const formData = new FormData(event.currentTarget);
+    if (category === CUSTOM_CATEGORY) {
+      formData.set("category", String(formData.get("customCategory")));
     }
-    for (const item of queuedFiles) {
-      formData.append("images", item.file);
-    }
+    formData.set("inStock", String(formData.has("inStock")));
+    formData.set("isPublished", String(isPublished));
 
     setIsSubmitting(true);
     try {
-      const endpoint =
-        mode === "create"
-          ? "/api/admin/products"
-          : `/api/admin/products/${initialProduct?.id}`;
-      const method = mode === "create" ? "POST" : "PATCH";
-
-      const response = await fetch(endpoint, {
-        method,
-        body: formData,
-      });
-
-      const data = (await response.json()) as {
-        product?: Product;
-        error?: string;
-      };
-
-      if (!response.ok || !data.product) {
-        throw new Error(data.error || "Unable to save product");
+      let uploadCount = 0;
+      let uploadBytes = 0;
+      for (const photo of photos) {
+        if (!photo.file) {
+          formData.append("order", photo.url);
+          continue;
+        }
+        const file = await compressImage(photo.file);
+        uploadBytes += file.size;
+        formData.append("images", file);
+        formData.append("order", `new:${uploadCount++}`);
+      }
+      if (uploadBytes > MAX_UPLOAD_BYTES) {
+        throw new Error(
+          "These new photos are too large to upload together. Save with fewer, then add the rest by editing the product."
+        );
       }
 
-      router.push("/admin/products");
-      router.refresh();
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : "Unable to save product"
+      await apiRequest(
+        product ? `/api/admin/products/${product.id}` : "/api/admin/products",
+        { method: product ? "PATCH" : "POST", body: formData }
       );
-    } finally {
+      // A full load discards this form's preserved state and stale lists.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/admin/products");
+    } catch (caught) {
+      setError(errorMessage(caught));
       setIsSubmitting(false);
     }
   };
 
-  return (
-    <form
-      onSubmit={handleSubmit}
-      className="mx-auto max-w-3xl rounded-3xl border border-border bg-card p-6 sm:p-8"
-    >
-      <div className="border-b border-border pb-5">
-        <h1 className="font-serif text-3xl font-medium text-foreground">
-          {mode === "create" ? "Add New Product" : `Edit "${initialProduct?.name}"`}
-        </h1>
-        <p className="mt-1 text-xs text-muted">
-          Uploaded images are automatically resized to max 1600px wide,
-          converted to WebP, and stored in Supabase Storage.
-        </p>
-      </div>
+  const photoButton =
+    "h-9 flex-1 cursor-pointer text-sm hover:bg-surface disabled:cursor-default disabled:opacity-30";
 
-      {errorMessage && (
-        <div
-          role="alert"
-          className="mt-5 rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800"
-        >
-          {errorMessage}
-        </div>
+  return (
+    <form onSubmit={handleSubmit} className="card mx-auto max-w-3xl p-4 sm:p-8">
+      <h1 className="font-serif text-3xl font-medium">
+        {product ? `Edit “${product.name}”` : "Add New Product"}
+      </h1>
+      {product && (
+        <p className="mt-1 break-all text-xs text-muted">
+          Page address: /product/{product.slug}
+        </p>
       )}
 
-      <div className="mt-6 space-y-5">
+      <div className="mt-6 space-y-5 border-t border-border pt-6">
         <div>
-          <label
-            htmlFor="product-name"
-            className="block text-xs font-semibold uppercase tracking-[0.15em] text-foreground"
-          >
+          <label htmlFor="name" className="label">
             Product Name *
           </label>
           <input
-            id="product-name"
-            type="text"
+            id="name"
+            name="name"
             required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
+            minLength={2}
+            maxLength={120}
+            defaultValue={product?.name}
             placeholder="e.g. Noor Kundan Choker"
-            className="mt-1.5 w-full rounded-xl border border-border bg-background px-4 py-3 text-sm text-foreground focus:border-accent focus:outline-none"
+            className="field"
           />
-          {mode === "edit" && initialProduct && (
-            <p className="mt-1 text-xs text-muted">
-              URL slug: <code>/product/{initialProduct.slug}</code>
-            </p>
-          )}
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
-            <label
-              htmlFor="product-price"
-              className="block text-xs font-semibold uppercase tracking-[0.15em] text-foreground"
-            >
+            <label htmlFor="price" className="label">
               Price (INR ₹) *
             </label>
             <input
-              id="product-price"
+              id="price"
+              name="price"
               type="number"
-              min={isPublished ? "1" : "0"}
-              step="1"
+              inputMode="decimal"
               required
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
+              min={isPublished ? 1 : 0}
+              step="0.01"
+              defaultValue={product?.price}
               placeholder="e.g. 1650"
-              className="mt-1.5 w-full rounded-xl border border-border bg-background px-4 py-3 text-sm text-foreground focus:border-accent focus:outline-none"
+              className="field"
             />
           </div>
-
           <div>
-            <label
-              htmlFor="product-category"
-              className="block text-xs font-semibold uppercase tracking-[0.15em] text-foreground"
-            >
+            <label htmlFor="category" className="label">
               Category *
             </label>
             <select
-              id="product-category"
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="mt-1.5 w-full rounded-xl border border-border bg-background px-4 py-3 text-sm text-foreground focus:border-accent focus:outline-none"
+              id="category"
+              name="category"
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              className="field"
             >
-              {PRODUCT_CATEGORIES.map((category) => (
-                <option key={category} value={category}>
-                  {category}
-                </option>
+              {PRODUCT_CATEGORIES.map((option) => (
+                <option key={option}>{option}</option>
               ))}
-              <option value={CUSTOM_CATEGORY_OPTION}>Custom category...</option>
+              <option value={CUSTOM_CATEGORY}>Custom category...</option>
             </select>
           </div>
         </div>
 
-        {selectedCategory === CUSTOM_CATEGORY_OPTION && (
+        {category === CUSTOM_CATEGORY && (
           <div>
-            <label
-              htmlFor="product-custom-category"
-              className="block text-xs font-semibold uppercase tracking-[0.15em] text-foreground"
-            >
+            <label htmlFor="customCategory" className="label">
               Custom Category Name *
             </label>
             <input
-              id="product-custom-category"
-              type="text"
+              id="customCategory"
+              name="customCategory"
               required
-              value={customCategory}
-              onChange={(e) => setCustomCategory(e.target.value)}
+              minLength={2}
+              maxLength={60}
+              defaultValue={isPreset ? "" : initialCategory}
               placeholder="e.g. Anklets"
-              className="mt-1.5 w-full rounded-xl border border-border bg-background px-4 py-3 text-sm text-foreground focus:border-accent focus:outline-none"
+              className="field"
             />
           </div>
         )}
 
         <div>
-          <label
-            htmlFor="product-description"
-            className="block text-xs font-semibold uppercase tracking-[0.15em] text-foreground"
-          >
+          <label htmlFor="description" className="label">
             Description *
           </label>
           <textarea
-            id="product-description"
-            rows={4}
+            id="description"
+            name="description"
+            rows={5}
             required
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            minLength={5}
+            maxLength={2500}
+            defaultValue={product?.description}
             placeholder="Describe finish, stones, sizing, weight, and care notes..."
-            className="mt-1.5 w-full rounded-xl border border-border bg-background px-4 py-3 text-sm text-foreground focus:border-accent focus:outline-none"
+            className="field"
           />
         </div>
 
-        <div className="grid gap-4 rounded-2xl border border-border bg-surface/60 p-4 sm:grid-cols-2">
-          <label className="flex cursor-pointer items-center gap-3 text-sm text-foreground">
+        <div className="grid gap-1 rounded-2xl border border-border bg-surface/60 px-4 py-2 text-sm sm:grid-cols-2">
+          <label className="flex min-h-11 cursor-pointer items-center gap-3">
             <input
               type="checkbox"
-              checked={inStock}
-              onChange={(e) => setInStock(e.target.checked)}
-              className="h-4 w-4 accent-[#b48a3e]"
+              name="inStock"
+              defaultChecked={product?.inStock ?? true}
+              className="h-5 w-5 accent-accent"
             />
-            <span>In stock (customers can add to bag)</span>
+            In stock
           </label>
-
-          <label className="flex cursor-pointer items-center gap-3 text-sm text-foreground">
+          <label className="flex min-h-11 cursor-pointer items-center gap-3">
             <input
               type="checkbox"
               checked={isPublished}
-              onChange={(e) => setIsPublished(e.target.checked)}
-              className="h-4 w-4 accent-[#b48a3e]"
+              onChange={(event) => setIsPublished(event.target.checked)}
+              className="h-5 w-5 accent-accent"
             />
-            <span>Published (visible in /shop)</span>
+            Published (visible in shop)
           </label>
         </div>
 
-        <div>
-          <label
-            htmlFor="product-images"
-            className="block text-xs font-semibold uppercase tracking-[0.15em] text-foreground"
-          >
-            Product Images {mode === "create" ? "*" : "(Add more)"}
-          </label>
+        <fieldset>
+          <legend className="label">
+            Photos * ({photos.length}/{MAX_PRODUCT_IMAGES})
+          </legend>
+          <p className="mb-3 text-xs text-muted">
+            The first photo is the cover. Use the arrows or “Make cover” to
+            reorder.
+          </p>
+
+          {photos.length > 0 && (
+            <ul className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {photos.map((photo, index) => (
+                <li
+                  key={photo.url}
+                  className="overflow-hidden rounded-xl border border-border bg-background"
+                >
+                  <div className="relative aspect-[4/5] bg-surface">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- local previews can't be optimised */}
+                    <img
+                      src={photo.url}
+                      alt={`Photo ${index + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                    {index === 0 && (
+                      <span className="badge absolute left-2 top-2 bg-accent text-card">
+                        Cover
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex divide-x divide-border border-t border-border">
+                    <button
+                      type="button"
+                      onClick={() => movePhoto(index, index - 1)}
+                      disabled={index === 0}
+                      aria-label={`Move photo ${index + 1} earlier`}
+                      className={photoButton}
+                    >
+                      ←
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => movePhoto(index, index + 1)}
+                      disabled={index === photos.length - 1}
+                      aria-label={`Move photo ${index + 1} later`}
+                      className={photoButton}
+                    >
+                      →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removePhoto(photo)}
+                      aria-label={`Remove photo ${index + 1}`}
+                      className={`${photoButton} text-red-700`}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  {index > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => movePhoto(index, 0)}
+                      className="h-9 w-full cursor-pointer border-t border-border text-xs hover:bg-surface"
+                    >
+                      Make cover
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
           <input
-            id="product-images"
             type="file"
             accept="image/*"
             multiple
-            onChange={handleFileChange}
-            className="mt-2 block w-full cursor-pointer rounded-xl border border-dashed border-border bg-background px-4 py-4 text-xs text-muted file:mr-4 file:cursor-pointer file:rounded-full file:border-0 file:bg-foreground file:px-4 file:py-2 file:text-xs file:font-medium file:uppercase file:tracking-wider file:text-card hover:border-accent"
+            onChange={addPhotos}
+            disabled={photos.length >= MAX_PRODUCT_IMAGES}
+            aria-label="Add photos"
+            className="field border-dashed text-muted file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-foreground file:px-4 file:py-2 file:text-xs file:font-medium file:uppercase file:text-card"
           />
-
-          {keptExistingImages.length > 0 && (
-            <div className="mt-4">
-              <p className="text-xs font-medium text-muted">
-                Saved images ({keptExistingImages.length})
-              </p>
-              <div className="mt-2 grid grid-cols-3 gap-3 sm:grid-cols-5">
-                {keptExistingImages.map((imgPath) => (
-                  <div
-                    key={imgPath}
-                    className="group relative aspect-[4/5] overflow-hidden rounded-xl border border-border bg-surface"
-                  >
-                    <Image
-                      src={imgPath}
-                      alt="Saved product photo"
-                      fill
-                      sizes="140px"
-                      className="object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeExistingImage(imgPath)}
-                      aria-label="Remove saved image"
-                      className="absolute right-1.5 top-1.5 rounded-full bg-foreground/85 px-2 py-0.5 text-[10px] font-medium text-card hover:bg-red-700"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {queuedFiles.length > 0 && (
-            <div className="mt-4">
-              <p className="text-xs font-medium text-muted">
-                New images queued for WebP conversion ({queuedFiles.length})
-              </p>
-              <div className="mt-2 grid grid-cols-3 gap-3 sm:grid-cols-5">
-                {queuedFiles.map((item, index) => (
-                  <div
-                    key={item.previewUrl}
-                    className="relative aspect-[4/5] overflow-hidden rounded-xl border border-accent/50 bg-surface"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={item.previewUrl}
-                      alt={`New upload ${index + 1}`}
-                      className="h-full w-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeNewFile(index)}
-                      aria-label="Remove queued image"
-                      className="absolute right-1.5 top-1.5 rounded-full bg-foreground/85 px-2 py-0.5 text-[10px] font-medium text-card hover:bg-red-700"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        </fieldset>
       </div>
 
-      <div className="mt-8 flex flex-wrap items-center justify-end gap-3 border-t border-border pt-6">
-        <Link
-          href="/admin/products"
-          className="rounded-full border border-border px-6 py-3 text-xs font-medium uppercase tracking-[0.16em] text-foreground transition hover:border-foreground"
-        >
+      {error && (
+        <p role="alert" className="alert-error mt-5">
+          {error}
+        </p>
+      )}
+
+      <div className="mt-6 flex flex-col-reverse gap-3 border-t border-border pt-6 sm:flex-row sm:justify-end">
+        <Link href="/admin/products" className="btn btn-secondary">
           Cancel
         </Link>
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded-full bg-foreground px-8 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-card transition hover:bg-accent disabled:opacity-60"
+          className="btn btn-primary"
         >
           {isSubmitting
-            ? "Saving & Processing..."
-            : mode === "create"
-              ? "Save Product"
-              : "Update Product"}
+            ? "Saving..."
+            : product
+              ? "Update Product"
+              : "Save Product"}
         </button>
       </div>
     </form>
